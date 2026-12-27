@@ -73,6 +73,8 @@ describe('calendar export', () => {
     expect(ics).toContain('DTSTART;VALUE=DATE:20261231');
     expect(ics).toContain('DTEND;VALUE=DATE:20270101');
     expect(ics).toContain('UID:sample-review-brief@tasks-ui');
+    // Doing tasks are still open and belong in the calendar export.
+    expect(ics).toContain('UID:sample-demo@tasks-ui');
     expect(ics).toContain('SUMMARY:Review project brief');
     expect(ics).toContain('CATEGORIES:work,focus');
     expect(ics).toContain('List: Inbox');

@@ -18,8 +18,9 @@ Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and
 - **Quick add with `t`** — add a task in seconds. Type `#tags` inline (for example `Email Sam about launch #work #urgent`); tags become colored chips and are removed from the title. Set a list and due date from the same row, and press `Enter` repeatedly to add several tasks in a row.
 - **Command panel with `/`** — search every action: add a task, jump to any view/list/tag, export backups or calendars, and view shortcuts. Full keyboard navigation with arrow keys, `Home`/`End`, `Enter`, and `Esc`.
 - **Todoist-inspired views** — Inbox, Today (with an Overdue section), Upcoming grouped by day, Completed, custom lists, and tag filters.
-- **Task management** — create, edit, complete/reopen with undo, and delete with confirmation and undo. Task details include title, description, due date, list, tags, and subtasks.
-- **Subtasks** — break a task into smaller steps from Task details or the task menu's **Add subtask** action. Open steps appear nested under their parent with a progress count, and can be checked off directly from the list or from Task details. Completing a parent checks off its remaining steps; Undo restores the exact previous checklist, and reopening the parent resets the steps. Completed parents keep subtask checkboxes disabled until reopened.
+- **Three task states** — click a task's status circle to cycle **To do → Doing → Done → To do**. To do is an empty circle, Doing is a half-filled circle, and Done is a filled circle with a check. Doing tasks stay in Inbox, Today, Upcoming, lists, and tags, count as open, and appear in calendar exports. The task menu offers the same next step explicitly (**Start task**, **Complete task**, **Mark as to do**).
+- **Task management** — create, edit, complete with undo, and delete with confirmation and undo. Task details include title, description, due date, list, tags, and subtasks.
+- **Subtasks** — break a task into smaller steps from Task details or the task menu's **Add subtask** action. Open steps appear nested under their parent with a progress count, and can be checked off directly from the list or from Task details. Moving a parent to Doing leaves its steps alone; moving it to Done checks off its remaining steps. Undo restores the exact previous status and checklist, and reopening a Done parent resets it to To do with the steps unchecked. Done parents keep subtask checkboxes disabled until reopened.
 - **Lists** — create, rename, and delete lists. Deleting a list moves its tasks to Inbox instead of deleting them.
 - **Tags with `#`** — normalized case-insensitively, validated, clickable from any task, and summarized in the sidebar.
 - **Calendar without an account** — add a dated task to Google Calendar with a prefilled all-day event link, download a single task as `.ics`, or export every open dated task as `.ics` for Google Calendar, Apple Calendar, or Outlook.
@@ -68,7 +69,7 @@ Tasks UI deliberately has no OAuth or Google account connection. That means:
 - Tasks (including their subtasks), lists, and tags live in an IndexedDB database named `tasks-ui` in the current browser profile.
 - Multiple tabs stay in sync through a `BroadcastChannel` and the data stays available offline after the page has loaded.
 - Clearing site data, using private browsing, or browser storage eviction removes tasks. **Export a JSON backup regularly** from **Data & shortcuts** or the command panel.
-- Importing a backup replaces current data after showing how many tasks and lists will be replaced. Invalid JSON, wrong file shapes, oversized files (over 5 MB), duplicate IDs, and invalid fields are rejected without touching your data. Backups exported before subtasks existed still import, with empty checklists.
+- Importing a backup replaces current data after showing how many tasks and lists will be replaced. Invalid JSON, wrong file shapes, oversized files (over 5 MB), duplicate IDs, and invalid fields are rejected without touching your data. Backups exported before subtasks existed still import with empty checklists, and backups from before the Doing state migrate legacy `completed` booleans to To do / Done automatically. Existing IndexedDB data is upgraded the same way on load.
 - If IndexedDB is unavailable, the app keeps working in memory for the session and shows a warning banner so you can export a backup before leaving.
 
 ### Privacy and security
@@ -101,6 +102,7 @@ src/
     dates.ts              local date-only helpers (no timezone drift)
     selectors.ts          view selectors, counts, sanitization
     subtasks.ts           checklist normalization and progress helpers
+    task-status.ts        todo / doing / done transitions and labels
     tags.ts               #tag parsing, normalization, summaries
     router.ts             hash routing for GitHub Pages
     sample-data.ts        optional starter tasks

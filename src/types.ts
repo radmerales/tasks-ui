@@ -1,6 +1,11 @@
 export const DATA_VERSION = 1 as const;
 export const INBOX_ID = 'inbox';
 
+/** Task workflow: to do → doing (half-filled circle) → done → to do. */
+export const TASK_STATUSES = ['todo', 'doing', 'done'] as const;
+
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
 export interface Subtask {
   id: string;
   title: string;
@@ -17,7 +22,8 @@ export interface Task {
   /** Local calendar date in YYYY-MM-DD format, or null when unscheduled. */
   dueDate: string | null;
   listId: string;
-  completed: boolean;
+  status: TaskStatus;
+  /** Set only while status is "done"; cleared when a task is reopened. */
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;

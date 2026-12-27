@@ -1,4 +1,5 @@
 import { LIMITS } from './constants';
+import { isTaskOpen } from './task-status';
 import type { Task } from '../types';
 
 const TAG_NAME_RE = /^[\p{L}][\p{L}\p{N}_-]*$/u;
@@ -120,7 +121,7 @@ export function summarizeTags(tasks: Task[]): TagSummary[] {
     for (const tag of uniqueTags(task.tags)) {
       const entry = counts.get(tag) ?? { name: tag, openCount: 0, totalCount: 0 };
       entry.totalCount += 1;
-      if (!task.completed) entry.openCount += 1;
+      if (isTaskOpen(task)) entry.openCount += 1;
       counts.set(tag, entry);
     }
   }

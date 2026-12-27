@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 async function openFresh(page: import('@playwright/test').Page) {
@@ -14,6 +14,16 @@ async function loadSamples(page: import('@playwright/test').Page) {
 
 async function openDataMenu(page: import('@playwright/test').Page) {
   await page.getByTestId('data-menu-button').click();
+}
+
+/** Advances a row from todo -> doing -> done (or doing -> done) for the task status control. */
+async function completeTask(row: Locator) {
+  const status = row.getByTestId('task-status');
+  if ((await status.getAttribute('data-status')) === 'todo') {
+    await status.click();
+    await expect(status).toHaveAttribute('data-status', 'doing');
+  }
+  await status.click();
 }
 
 test.describe('Tasks UI', () => {
@@ -145,16 +155,32 @@ test.describe('Tasks UI', () => {
     await expect(page.getByTestId('task-row')).toHaveCount(3);
     await expect(page.getByTestId('view-subtitle')).toHaveText('3 tasks');
 
-    // Complete a task from Today -> disappears, sidebar count updates, undo restores it.
+    // Clicking a todo marks it as doing (half-filled circle); it stays in Today.
     const reviewRow = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });
-    await reviewRow.getByTestId('task-checkbox').click();
+    const reviewStatus = reviewRow.getByTestId('task-status');
+    await expect(reviewStatus).toHaveAttribute('data-status', 'todo');
+    await reviewStatus.click();
+    await expect(reviewStatus).toHaveAttribute('data-status', 'doing');
+    await expect(reviewStatus.getByTestId('status-doing-fill')).toBeVisible();
+    await expect(reviewRow).toBeVisible();
+    await expect(page.getByTestId('task-row')).toHaveCount(3);
+    await expect(page.getByTestId('nav-today')).toContainText('3');
+    await expect(page.getByRole('status').filter({ hasText: 'Task completed' })).toHaveCount(0);
+
+    // Clicking the doing task completes it -> disappears, sidebar count updates.
+    await reviewStatus.click();
     await expect(reviewRow).toHaveCount(0);
     await expect(page.getByTestId('task-row')).toHaveCount(2);
     await expect(page.getByTestId('nav-today')).toContainText('2');
     await expect(page.getByRole('status').filter({ hasText: 'Task completed' })).toBeVisible();
+
+    // Undo restores the previous state: doing, not todo.
     await page.getByRole('button', { name: 'Undo' }).click();
+    const restoredReview = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });
+    await expect(restoredReview).toBeVisible();
+    await expect(restoredReview.getByTestId('task-status')).toHaveAttribute('data-status', 'doing');
+    await expect(restoredReview.getByTestId('status-doing-fill')).toBeVisible();
     await expect(page.getByTestId('task-row')).toHaveCount(3);
-    await expect(page.getByTestId('task-row').filter({ hasText: 'Review project brief' })).toBeVisible();
 
     // Add a new task directly in Today; it gets the Today due date and active context.
     await page.keyboard.press('t');
@@ -185,24 +211,85 @@ test.describe('Tasks UI', () => {
     await expect(page.getByRole('heading', { name: /Thursday, Dec 31/ })).toBeVisible();
     await expect(page.getByText('Buy groceries')).toBeVisible();
     await expect(page.getByText('Prepare sprint demo')).toBeVisible();
+    const demoRow = page.getByTestId('task-row').filter({ hasText: 'Prepare sprint demo' });
+    await expect(demoRow.getByTestId('task-status')).toHaveAttribute('data-status', 'doing');
+    await expect(demoRow.getByTestId('status-doing-fill')).toBeVisible();
 
-    // Complete two tasks and inspect Completed; unchecking restores a task.
+    // Complete two tasks (Review is already doing; Pay rent needs todo -> doing -> done).
     await page.getByTestId('nav-today').click();
-    await page
-      .getByTestId('task-row')
-      .filter({ hasText: 'Review project brief' })
-      .getByTestId('task-checkbox')
-      .click();
-    await page.getByTestId('task-row').filter({ hasText: 'Pay rent' }).getByTestId('task-checkbox').click();
+    await completeTask(page.getByTestId('task-row').filter({ hasText: 'Review project brief' }));
+    await completeTask(page.getByTestId('task-row').filter({ hasText: 'Pay rent' }));
     await page.getByTestId('nav-completed').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Completed' })).toBeVisible();
     await expect(page.getByTestId('task-row')).toHaveCount(3);
     await expect(page.getByTestId('task-row').filter({ hasText: 'Update portfolio site' })).toBeVisible();
 
+    // A done task returns to todo in one click and leaves Completed.
     const portfolioRow = page.getByTestId('task-row').filter({ hasText: 'Update portfolio site' });
-    await portfolioRow.getByTestId('task-checkbox').click();
+    const portfolioStatus = portfolioRow.getByTestId('task-status');
+    await expect(portfolioStatus).toHaveAttribute('data-status', 'done');
+    await portfolioStatus.click();
     await expect(page.getByTestId('task-row')).toHaveCount(2);
     await expect(page.getByTestId('nav-completed')).toContainText('2');
+  });
+
+  test('status control cycles todo -> doing (half-filled) -> done -> todo and persists', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    await page.getByLabel('Task title').fill('Write spec');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+
+    const row = page.getByTestId('task-row').filter({ hasText: 'Write spec' });
+    let status = row.getByTestId('task-status');
+    await expect(status).toHaveAttribute('data-status', 'todo');
+    await expect(status).toHaveAttribute('aria-label', 'Mark "Write spec" as doing');
+    await expect(status.getByTestId('status-doing-fill')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'More actions for "Write spec"' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Start task' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // todo -> doing: half-filled circle.
+    await status.click();
+    await expect(status).toHaveAttribute('data-status', 'doing');
+    await expect(status).toHaveAttribute('aria-label', 'Mark "Write spec" as done');
+    await expect(status.getByTestId('status-doing-fill')).toBeVisible();
+    await expect(row).toBeVisible();
+
+    // Doing persists across reloads.
+    await page.reload();
+    const reloadedRow = page.getByTestId('task-row').filter({ hasText: 'Write spec' });
+    status = reloadedRow.getByTestId('task-status');
+    await expect(status).toHaveAttribute('data-status', 'doing');
+    await expect(status.getByTestId('status-doing-fill')).toBeVisible();
+
+    // doing -> done via the row menu; toast offers Undo.
+    await page.getByRole('button', { name: 'More actions for "Write spec"' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Complete task' })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Complete task' }).click();
+    await expect(page.getByTestId('task-row')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Task completed' })).toBeVisible();
+
+    // done -> todo via Completed view and the row menu.
+    await page.getByTestId('nav-completed').click();
+    const doneRow = page.getByTestId('task-row').filter({ hasText: 'Write spec' });
+    const doneStatus = doneRow.getByTestId('task-status');
+    await expect(doneStatus).toHaveAttribute('data-status', 'done');
+    await expect(doneStatus).toHaveAttribute('aria-label', 'Mark "Write spec" as to do');
+    await expect(doneStatus.getByTestId('status-doing-fill')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'More actions for "Write spec"' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Add subtask' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Mark as to do' }).click();
+    await expect(page.getByTestId('task-row')).toHaveCount(0);
+
+    await page.getByTestId('nav-inbox').click();
+    const todoRow = page.getByTestId('task-row').filter({ hasText: 'Write spec' });
+    await expect(todoRow.getByTestId('task-status')).toHaveAttribute('data-status', 'todo');
+    await expect(todoRow.getByTestId('task-status').getByTestId('status-doing-fill')).toHaveCount(0);
   });
 
   test('task details edit fields, validate tags, and generate calendar exports', async ({ page }) => {
@@ -404,11 +491,12 @@ test.describe('Tasks UI', () => {
       tags: ['imported'],
       dueDate: null,
       listId: 'inbox',
-      completed: false,
+      status: 'todo',
       completedAt: null,
       createdAt: '2026-12-27T10:00:00.000Z',
       updatedAt: '2026-12-27T10:00:00.000Z',
       order: 100,
+      subtasks: [],
     });
 
     const validFile = page.waitForEvent('filechooser');
@@ -602,22 +690,32 @@ test.describe('Tasks UI', () => {
     await expect(row.getByTestId('subtask-row')).toHaveCount(1);
     await expect(row.getByTestId('subtask-row')).toContainText('Send announcement');
 
-    // Completing the parent checks off remaining subtasks; Undo restores the 1/2 state.
-    await row.getByTestId('task-checkbox').click();
+    // First click marks the parent as doing; subtasks are unchanged and it stays visible.
+    const parentStatus = row.getByTestId('task-status');
+    await parentStatus.click();
+    await expect(parentStatus).toHaveAttribute('data-status', 'doing');
+    await expect(parentStatus.getByTestId('status-doing-fill')).toBeVisible();
+    await expect(row.getByTestId('subtask-progress')).toHaveText('1/2');
+    await expect(row.getByTestId('subtask-row')).toHaveCount(1);
+
+    // Completing the doing parent checks off remaining subtasks; Undo restores doing at 1/2.
+    await parentStatus.click();
     await expect(page.getByTestId('task-row')).toHaveCount(0);
     await expect(
       page.getByRole('status').filter({ hasText: 'Task completed with its subtasks' }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Undo' }).click();
     const restoredRow = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
+    await expect(restoredRow.getByTestId('task-status')).toHaveAttribute('data-status', 'doing');
     await expect(restoredRow.getByTestId('subtask-progress')).toHaveText('1/2');
     await expect(restoredRow.getByTestId('subtask-row')).toHaveCount(1);
     await expect(restoredRow.getByTestId('subtask-row')).toContainText('Send announcement');
 
-    // Complete the parent for real and inspect it from Completed.
-    await restoredRow.getByTestId('task-checkbox').click();
+    // Complete the parent for real (doing -> done) and inspect it from Completed.
+    await restoredRow.getByTestId('task-status').click();
     await page.getByTestId('nav-completed').click();
     const completedRow = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
+    await expect(completedRow.getByTestId('task-status')).toHaveAttribute('data-status', 'done');
     await expect(completedRow.getByTestId('subtask-progress')).toHaveText('2/2');
     await expect(completedRow.getByTestId('subtask-row')).toHaveCount(0);
 
@@ -628,10 +726,11 @@ test.describe('Tasks UI', () => {
     await expect(dialog.getByRole('checkbox', { name: /subtask/ }).first()).toBeDisabled();
     await dialog.getByRole('button', { name: 'Close task details' }).click();
 
-    // Reopening the parent resets the checklist so all steps are active again.
-    await completedRow.getByTestId('task-checkbox').click();
+    // Reopening the done parent returns it to todo and resets the checklist.
+    await completedRow.getByTestId('task-status').click();
     await page.getByTestId('nav-inbox').click();
     const reopenedRow = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
+    await expect(reopenedRow.getByTestId('task-status')).toHaveAttribute('data-status', 'todo');
     await expect(reopenedRow.getByTestId('subtask-progress')).toHaveText('0/2');
     await expect(reopenedRow.getByTestId('subtask-row')).toHaveCount(2);
   });
@@ -653,7 +752,12 @@ test.describe('Tasks UI', () => {
     const backupDownloadPromise = page.waitForEvent('download');
     await page.getByRole('menuitem', { name: 'Export backup (.json)' }).click();
     const backup = JSON.parse(await readFile(await (await backupDownloadPromise).path(), 'utf8'));
-    for (const task of backup.data.tasks) delete task.subtasks;
+    // Convert to the oldest supported shape: completed booleans and no subtasks.
+    for (const task of backup.data.tasks) {
+      delete task.subtasks;
+      task.completed = task.status === 'done';
+      delete task.status;
+    }
 
     const chooserPromise = page.waitForEvent('filechooser');
     await openDataMenu(page);

@@ -1,5 +1,6 @@
 import { addDays } from './dates';
 import { getListName } from './selectors';
+import { isTaskOpen } from './task-status';
 import type { Task, TaskList } from '../types';
 
 /** Escapes a TEXT value per RFC 5545 section 3.3.11. */
@@ -72,7 +73,7 @@ export function buildIcs(tasks: Task[], lists: TaskList[], options: IcsOptions =
   const now = options.now ?? new Date();
   const stamp = toUtcStamp(now);
   const datetime = tasks
-    .filter((task) => !task.completed && task.dueDate)
+    .filter((task) => isTaskOpen(task) && task.dueDate)
     .sort((a, b) => {
       const due = (a.dueDate ?? '').localeCompare(b.dueDate ?? '');
       return due !== 0 ? due : b.order - a.order;

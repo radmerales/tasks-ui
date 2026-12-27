@@ -25,6 +25,7 @@ import {
   type TaskDraft,
   type TaskList,
   type TaskPatch,
+  type TaskStatus,
 } from '../types';
 
 export const STORAGE_WARNING =
@@ -71,8 +72,8 @@ export interface TaskContextValue {
   dismissStorageWarning(): void;
   addTask(draft: TaskDraft): Task | null;
   updateTask(id: string, patch: TaskPatch): Task | null;
-  setTaskCompleted(id: string, completed: boolean): Task | null;
-  restoreTaskCompletion(snapshot: Task): boolean;
+  setTaskStatus(id: string, status: TaskStatus): Task | null;
+  restoreTaskStatus(snapshot: Task): boolean;
   setSubtaskCompleted(taskId: string, subtaskId: string, completed: boolean): Task | null;
   deleteTask(id: string): Task | null;
   restoreTask(task: Task): boolean;
@@ -219,7 +220,7 @@ export function TaskProvider({
         tags: cleanTags(draft.tags),
         dueDate: isValidDateString(draft.dueDate) ? draft.dueDate : null,
         listId,
-        completed: false,
+        status: 'todo',
         completedAt: null,
         createdAt: now,
         updatedAt: now,
@@ -263,7 +264,7 @@ export function TaskProvider({
             ? patch.listId
             : existing.listId,
         subtasks: normalizeSubtasks(patch.subtasks ?? existing.subtasks, {
-          forceCompleted: existing.completed,
+          forceCompleted: existing.status === 'done',
           now,
         }),
         updatedAt: now,
@@ -278,29 +279,33 @@ export function TaskProvider({
     [mutate],
   );
 
-  const setTaskCompleted = useCallback(
-    (id: string, completed: boolean): Task | null => {
+  const setTaskStatus = useCallback(
+    (id: string, status: TaskStatus): Task | null => {
       const previous = dataRef.current;
       const existing = previous.tasks.find((task) => task.id === id);
       if (!existing) return null;
-      if (existing.completed === completed) return existing;
+      if (existing.status === status) return existing;
 
       const now = new Date().toISOString();
-      // Completing a parent checks off its remaining steps; reopening resets the checklist.
-      const subtasks = completed
-        ? normalizeSubtasks(existing.subtasks, { forceCompleted: true, now })
-        : normalizeSubtasks(
-            (existing.subtasks ?? []).map((subtask) => ({
-              ...subtask,
-              completed: false,
-              completedAt: null,
-            })),
-            { now },
-          );
+      const wasDone = existing.status === 'done';
+      // Entering "done" checks off remaining steps; leaving "done" resets the checklist.
+      const subtasks =
+        status === 'done'
+          ? normalizeSubtasks(existing.subtasks, { forceCompleted: true, now })
+          : wasDone
+            ? normalizeSubtasks(
+                (existing.subtasks ?? []).map((subtask) => ({
+                  ...subtask,
+                  completed: false,
+                  completedAt: null,
+                })),
+                { now },
+              )
+            : normalizeSubtasks(existing.subtasks, { now });
       const updated: Task = {
         ...existing,
-        completed,
-        completedAt: completed ? now : null,
+        status,
+        completedAt: status === 'done' ? now : null,
         subtasks,
         updatedAt: now,
       };
@@ -314,7 +319,7 @@ export function TaskProvider({
     [mutate],
   );
 
-  const restoreTaskCompletion = useCallback(
+  const restoreTaskStatus = useCallback(
     (snapshot: Task): boolean => {
       const existing = dataRef.current.tasks.find((task) => task.id === snapshot.id);
       if (!existing) return false;
@@ -322,10 +327,10 @@ export function TaskProvider({
       const now = new Date().toISOString();
       const restored: Task = {
         ...existing,
-        completed: snapshot.completed,
+        status: snapshot.status,
         completedAt: snapshot.completedAt,
         subtasks: normalizeSubtasks(snapshot.subtasks, {
-          forceCompleted: snapshot.completed,
+          forceCompleted: snapshot.status === 'done',
           now,
         }),
         updatedAt: now,
@@ -347,8 +352,8 @@ export function TaskProvider({
 
       const subtask = existing.subtasks.find((entry) => entry.id === subtaskId);
       if (!subtask) return null;
-      // A completed parent can only own completed steps until it is reopened.
-      if (existing.completed && !completed) return existing;
+      // A done parent can only own completed steps until it is reopened.
+      if (existing.status === 'done' && !completed) return existing;
       if (subtask.completed === completed) return existing;
 
       const now = new Date().toISOString();
@@ -400,7 +405,7 @@ export function TaskProvider({
         updatedAt: now,
         tags: cleanTags(task.tags),
         subtasks: normalizeSubtasks(task.subtasks, {
-          forceCompleted: task.completed,
+          forceCompleted: task.status === 'done',
           now,
         }),
       };
@@ -531,8 +536,8 @@ export function TaskProvider({
       dismissStorageWarning,
       addTask,
       updateTask,
-      setTaskCompleted,
-      restoreTaskCompletion,
+      setTaskStatus,
+      restoreTaskStatus,
       setSubtaskCompleted,
       deleteTask,
       restoreTask,
@@ -554,10 +559,10 @@ export function TaskProvider({
       renameList,
       replaceData,
       restoreTask,
-      restoreTaskCompletion,
+      restoreTaskStatus,
       seedSample,
       setSubtaskCompleted,
-      setTaskCompleted,
+      setTaskStatus,
       storageWarning,
       updateTask,
     ],

@@ -1,8 +1,15 @@
 import { z } from 'zod';
-import { DATA_VERSION, INBOX_ID, type AppData } from '../types';
+import {
+  DATA_VERSION,
+  INBOX_ID,
+  TASK_STATUSES,
+  type AppData,
+  type Task,
+} from '../types';
 import { LIMITS } from './constants';
 import { isValidDateString } from './dates';
 import { sanitizeData } from './selectors';
+import { normalizeSubtasks } from './subtasks';
 import { normalizeTagName } from './tags';
 
 const idSchema = z
@@ -34,7 +41,13 @@ const subtaskSchema = z
   })
   .strict();
 
-const taskSchema = z
+/**
+ * Accepts both task shapes:
+ *  - current: `status: "todo" | "doing" | "done"`
+ *  - legacy (before the Doing state): `completed: boolean`
+ * Older exports also omitted subtasks, so those default to an empty checklist.
+ */
+const rawTaskSchema = z
   .object({
     id: idSchema,
     title: z.string().trim().min(1).max(LIMITS.taskTitle),
@@ -45,15 +58,49 @@ const taskSchema = z
       .nullable()
       .refine((value) => value === null || isValidDateString(value), 'Invalid due date'),
     listId: idSchema,
-    completed: z.boolean(),
-    completedAt: timestampSchema.nullable(),
+    status: z.enum(TASK_STATUSES).optional(),
+    completed: z.boolean().optional(),
+    completedAt: timestampSchema.nullable().optional(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
     order: z.number().finite(),
-    // Backups from before subtasks existed omit this field; default them to an empty checklist.
     subtasks: z.array(subtaskSchema).max(LIMITS.subtasksPerTask).default([]),
   })
-  .strict();
+  .strict()
+  .superRefine((task, ctx) => {
+    if (task.status === undefined && task.completed === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['status'],
+        message: 'A task needs a status or a legacy completed flag',
+      });
+    }
+  });
+
+function upgradeRawTask(raw: z.infer<typeof rawTaskSchema>): Task {
+  const status = raw.status ?? (raw.completed ? 'done' : 'todo');
+  const completedAt = status === 'done' ? (raw.completedAt ?? raw.updatedAt) : null;
+
+  return {
+    id: raw.id,
+    title: raw.title,
+    description: raw.description,
+    tags: raw.tags,
+    dueDate: raw.dueDate,
+    listId: raw.listId,
+    status,
+    completedAt,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    order: raw.order,
+    subtasks: normalizeSubtasks(raw.subtasks, {
+      forceCompleted: status === 'done',
+      now: raw.updatedAt,
+    }),
+  };
+}
+
+const taskSchema = rawTaskSchema.transform(upgradeRawTask);
 
 const listSchema = z
   .object({

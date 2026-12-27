@@ -63,10 +63,10 @@ export function TaskDetail({
   const subtaskProgress = getSubtaskProgress(subtasks);
 
   useEffect(() => {
-    if (initialFocus === 'subtask' && !task.completed) {
+    if (initialFocus === 'subtask' && task.status !== 'done') {
       newSubtaskRef.current?.focus();
     }
-  }, [initialFocus, task.completed]);
+  }, [initialFocus, task.status]);
 
   function handleAddSubtask() {
     const cleanTitle = newSubtaskTitle.trim();
@@ -108,7 +108,7 @@ export function TaskDetail({
   }
 
   function handleToggleDraftSubtask(id: string) {
-    if (task.completed) return;
+    if (task.status === 'done') return;
     const now = new Date().toISOString();
     setSubtasks((current) =>
       current.map((subtask) =>
@@ -392,7 +392,7 @@ export function TaskDetail({
                   )}
                 </div>
 
-                {subtasks.length === 0 && !task.completed && (
+                {subtasks.length === 0 && task.status !== 'done' && (
                   <p className="mb-2.5 text-xs leading-5 text-faint">
                     Break this task into smaller steps.
                   </p>
@@ -415,7 +415,7 @@ export function TaskDetail({
                               ? `Mark subtask "${subtask.title}" as not completed`
                               : `Complete subtask "${subtask.title}"`
                           }
-                          disabled={task.completed}
+                          disabled={task.status === 'done'}
                           onClick={() => handleToggleDraftSubtask(subtask.id)}
                           className={cn(
                             'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60',
@@ -463,7 +463,7 @@ export function TaskDetail({
                   </ul>
                 )}
 
-                {!task.completed ? (
+                {task.status !== 'done' ? (
                   <div className="flex items-center gap-1.5 rounded-lg border border-dashed border-line-strong bg-canvas px-2.5 py-1.5 transition-colors focus-within:border-accent/60">
                     <Plus size={15} className="shrink-0 text-faint" aria-hidden="true" />
                     <input

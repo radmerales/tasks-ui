@@ -67,7 +67,7 @@ describe('task store', () => {
       tags: ['work', 'focus'],
       dueDate: '2026-12-28',
       listId: INBOX_ID,
-      completed: false,
+      status: 'todo',
       order: 1,
     });
     expect(createdSecond).toMatchObject({
@@ -126,22 +126,31 @@ describe('task store', () => {
     expect(badResult).toBeNull();
     expect(result.current.data.tasks[0]?.title).toBe('Updated');
 
+    expect(updated?.status).toBe('todo');
+
     act(() => {
-      result.current.setTaskCompleted(task.id, true);
+      result.current.setTaskStatus(task.id, 'doing');
     });
     updated = result.current.data.tasks.find((entry) => entry.id === task.id);
-    expect(updated?.completed).toBe(true);
+    expect(updated?.status).toBe('doing');
+    expect(updated?.completedAt).toBeNull();
+
+    act(() => {
+      result.current.setTaskStatus(task.id, 'done');
+    });
+    updated = result.current.data.tasks.find((entry) => entry.id === task.id);
+    expect(updated?.status).toBe('done');
     expect(updated?.completedAt).not.toBeNull();
 
     act(() => {
-      result.current.setTaskCompleted(task.id, false);
+      result.current.setTaskStatus(task.id, 'todo');
     });
     updated = result.current.data.tasks.find((entry) => entry.id === task.id);
-    expect(updated?.completed).toBe(false);
+    expect(updated?.status).toBe('todo');
     expect(updated?.completedAt).toBeNull();
 
     expect(result.current.updateTask('missing', { title: 'Nope' })).toBeNull();
-    expect(result.current.setTaskCompleted('missing', true)).toBeNull();
+    expect(result.current.setTaskStatus('missing', 'done')).toBeNull();
   });
 
   it('deletes and restores tasks without duplicating them', async () => {
@@ -233,7 +242,7 @@ describe('task store', () => {
           tags: [],
           dueDate: null,
           listId: 'nowhere',
-          completed: false,
+          status: 'todo' as const,
           completedAt: null,
           createdAt: '2026-12-27T00:00:00.000Z',
           updatedAt: '2026-12-27T00:00:00.000Z',
@@ -338,7 +347,7 @@ describe('task store', () => {
       result.current.setSubtaskCompleted(task.id, 'a', true);
     });
     let updated = result.current.data.tasks.find((entry) => entry.id === task.id);
-    expect(updated?.completed).toBe(false);
+    expect(updated?.status).toBe('todo');
     expect(updated?.subtasks.find((step) => step.id === 'a')?.completed).toBe(true);
     expect(updated?.subtasks.find((step) => step.id === 'a')?.completedAt).not.toBeNull();
     expect(updated?.subtasks.find((step) => step.id === 'b')?.completed).toBe(false);
@@ -356,7 +365,7 @@ describe('task store', () => {
     expect(result.current.setSubtaskCompleted('missing-task', 'a', true)).toBeNull();
   });
 
-  it('cascades completion to subtasks and restores the exact checklist on undo', async () => {
+  it('moves todo -> doing -> done, cascades only into done, and restores exact state on undo', async () => {
     const { result } = await setup();
     let task!: Task;
     act(() => {
@@ -384,18 +393,30 @@ describe('task store', () => {
       });
     });
     const snapshot = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(snapshot.status).toBe('todo');
 
+    // todo -> doing leaves subtasks and completion timestamps untouched.
     act(() => {
-      result.current.setTaskCompleted(task.id, true);
+      result.current.setTaskStatus(task.id, 'doing');
     });
-    let completed = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(completed.completed).toBe(true);
+    const doing = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(doing.status).toBe('doing');
+    expect(doing.completedAt).toBeNull();
+    expect(doing.subtasks).toEqual(snapshot.subtasks);
+
+    // doing -> done checks off remaining subtasks while preserving earlier timestamps.
+    act(() => {
+      result.current.setTaskStatus(task.id, 'done');
+    });
+    const completed = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(completed.status).toBe('done');
+    expect(completed.completedAt).not.toBeNull();
     expect(completed.subtasks.every((step) => step.completed)).toBe(true);
     expect(completed.subtasks.find((step) => step.id === 'a')?.completedAt).toBe(doneAt);
     const autoCompletedAt = completed.subtasks.find((step) => step.id === 'b')?.completedAt;
     expect(autoCompletedAt).not.toBeNull();
 
-    // A completed parent refuses to reopen a single step.
+    // A done parent refuses to reopen a single step.
     act(() => {
       result.current.setSubtaskCompleted(task.id, 'b', false);
     });
@@ -405,44 +426,60 @@ describe('task store', () => {
         ?.subtasks.find((step) => step.id === 'b')?.completed,
     ).toBe(true);
 
-    // Undo restores the pre-completion snapshot: A stays done, B is open again.
+    // Undo restores the pre-completion snapshot: status todo, A stays done, B is open.
     act(() => {
-      expect(result.current.restoreTaskCompletion(snapshot)).toBe(true);
+      expect(result.current.restoreTaskStatus(snapshot)).toBe(true);
     });
     const restored = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(restored.completed).toBe(false);
+    expect(restored.status).toBe('todo');
     expect(restored.completedAt).toBeNull();
     expect(restored.subtasks).toEqual(snapshot.subtasks);
 
-    // Completing and reopening normally resets every step.
+    // done -> todo (reopen) resets every step.
     act(() => {
-      result.current.setTaskCompleted(task.id, true);
-      result.current.setTaskCompleted(task.id, false);
+      result.current.setTaskStatus(task.id, 'done');
+      result.current.setTaskStatus(task.id, 'todo');
     });
     const reopened = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(reopened.completed).toBe(false);
+    expect(reopened.status).toBe('todo');
     expect(reopened.subtasks.every((step) => !step.completed && step.completedAt === null)).toBe(
       true,
     );
 
-    // Updates to a completed parent cannot leave open subtasks behind.
+    // Leaving done for doing also resets the checklist; updates to a done parent force steps done.
     act(() => {
-      result.current.setTaskCompleted(task.id, true);
+      result.current.setTaskStatus(task.id, 'done');
+      result.current.setTaskStatus(task.id, 'doing');
+    });
+    const doingAgain = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(doingAgain.status).toBe('doing');
+    expect(doingAgain.subtasks.every((step) => !step.completed && step.completedAt === null)).toBe(
+      true,
+    );
+
+    act(() => {
+      result.current.setTaskStatus(task.id, 'done');
       result.current.updateTask(task.id, {
         subtasks: [
-          { id: 'new', title: 'Added while done', completed: false, completedAt: null, createdAt: doneAt },
+          {
+            id: 'new',
+            title: 'Added while done',
+            completed: false,
+            completedAt: null,
+            createdAt: doneAt,
+          },
         ],
       });
     });
-    const completedWithNew = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(completedWithNew.subtasks[0]).toMatchObject({
+    const doneWithNew = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(doneWithNew.subtasks[0]).toMatchObject({
       id: 'new',
       title: 'Added while done',
       completed: true,
     });
-    expect(completedWithNew.subtasks[0]?.completedAt).not.toBeNull();
+    expect(doneWithNew.subtasks[0]?.completedAt).not.toBeNull();
 
-    expect(result.current.restoreTaskCompletion({ ...snapshot, id: 'missing' })).toBe(false);
+    expect(result.current.restoreTaskStatus({ ...snapshot, id: 'missing' })).toBe(false);
   });
 
   it('falls back to memory with a warning if storage fails', async () => {

@@ -25,7 +25,7 @@ function makeTask(overrides: Partial<Task>): Task {
     tags: [],
     dueDate: null,
     listId: INBOX_ID,
-    completed: false,
+    status: 'todo',
     completedAt: null,
     createdAt: '2026-12-20T10:00:00.000Z',
     updatedAt: '2026-12-20T10:00:00.000Z',
@@ -46,7 +46,7 @@ describe('view selectors', () => {
       makeTask({ id: 'a', order: 1 }),
       makeTask({ id: 'b', order: 3 }),
       makeTask({ id: 'c', listId: 'list-work', order: 2 }),
-      makeTask({ id: 'd', completed: true, order: 9 }),
+      makeTask({ id: 'd', status: 'done', order: 9 }),
     ]);
 
     expect(getTasksForView(data, { kind: 'inbox' }, TODAY).map((task) => task.id)).toEqual([
@@ -64,7 +64,7 @@ describe('view selectors', () => {
       makeTask({ id: 'today-high', dueDate: TODAY, order: 5 }),
       makeTask({ id: 'overdue', dueDate: addDays(TODAY, -2), order: 2 }),
       makeTask({ id: 'tomorrow', dueDate: addDays(TODAY, 1) }),
-      makeTask({ id: 'done', dueDate: TODAY, completed: true }),
+      makeTask({ id: 'done', dueDate: TODAY, status: 'done' }),
       makeTask({ id: 'undated' }),
     ]);
 
@@ -82,7 +82,7 @@ describe('view selectors', () => {
       makeTask({ id: 'later-b', dueDate: '2026-12-30', order: 1 }),
       makeTask({ id: 'later-a', dueDate: '2026-12-30', order: 4 }),
       makeTask({ id: 'tomorrow', dueDate: '2026-12-28' }),
-      makeTask({ id: 'done', dueDate: '2026-12-29', completed: true }),
+      makeTask({ id: 'done', dueDate: '2026-12-29', status: 'done' }),
     ]);
 
     const upcoming = getTasksForView(data, { kind: 'upcoming' }, TODAY);
@@ -96,11 +96,11 @@ describe('view selectors', () => {
 
   it('returns completed tasks newest first and filters by tag', () => {
     const data = makeData([
-      makeTask({ id: 'old', completed: true, completedAt: '2026-12-25T10:00:00.000Z' }),
-      makeTask({ id: 'new', completed: true, completedAt: '2026-12-26T10:00:00.000Z' }),
+      makeTask({ id: 'old', status: 'done', completedAt: '2026-12-25T10:00:00.000Z' }),
+      makeTask({ id: 'new', status: 'done', completedAt: '2026-12-26T10:00:00.000Z' }),
       makeTask({ id: 'tagged-open', tags: ['work'], order: 2 }),
       makeTask({ id: 'tagged-low', tags: ['work'], order: 1 }),
-      makeTask({ id: 'tagged-done', tags: ['work'], completed: true }),
+      makeTask({ id: 'tagged-done', tags: ['work'], status: 'done' }),
     ]);
 
     expect(getTasksForView(data, { kind: 'completed' }, TODAY).map((task) => task.id)).toEqual([
@@ -192,7 +192,7 @@ describe('list validation and sanitization', () => {
         }),
         makeTask({
           id: 'done-parent',
-          completed: true,
+          status: 'done',
           completedAt: now,
           subtasks: [
             { id: 'c', title: 'Should become done', completed: false, completedAt: null, createdAt: now },

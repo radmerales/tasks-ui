@@ -44,6 +44,7 @@ import { parseHash, viewToHash } from './lib/router';
 import { getListName, taskMatchesView } from './lib/selectors';
 import { useTasks } from './lib/store';
 import { summarizeTags } from './lib/tags';
+import { isTaskOpen, nextTaskStatus } from './lib/task-status';
 import { useToast } from './lib/toast';
 import { useToday } from './lib/useToday';
 import type { AppData, Subtask, Task, TaskList, View } from './types';
@@ -68,8 +69,8 @@ export default function App() {
     storageWarning,
     dismissedStorageWarning,
     dismissStorageWarning,
-    setTaskCompleted,
-    restoreTaskCompletion,
+    setTaskStatus,
+    restoreTaskStatus,
     setSubtaskCompleted,
     deleteTask,
     restoreTask,
@@ -199,10 +200,10 @@ export default function App() {
   const handleToggleTask = useCallback(
     (task: Task) => {
       const snapshot = task;
-      const completing = !task.completed;
-      const updated = setTaskCompleted(task.id, completing);
+      const nextStatus = nextTaskStatus(task.status);
+      const updated = setTaskStatus(task.id, nextStatus);
 
-      if (completing && updated) {
+      if (nextStatus === 'done' && updated) {
         toast({
           message:
             snapshot.subtasks.length > 0
@@ -211,14 +212,14 @@ export default function App() {
           action: {
             label: 'Undo',
             onClick: () => {
-              // Restore the exact checklist state (including already-completed steps).
-              restoreTaskCompletion(snapshot);
+              // Restore the exact previous status and checklist state.
+              restoreTaskStatus(snapshot);
             },
           },
         });
       }
     },
-    [restoreTaskCompletion, setTaskCompleted, toast],
+    [restoreTaskStatus, setTaskStatus, toast],
   );
 
   const handleToggleSubtask = useCallback(
@@ -277,7 +278,7 @@ export default function App() {
   }, [data, toast, today]);
 
   const handleExportIcs = useCallback(() => {
-    const datedOpenTasks = data.tasks.filter((task) => !task.completed && task.dueDate);
+    const datedOpenTasks = data.tasks.filter((task) => isTaskOpen(task) && task.dueDate);
     if (datedOpenTasks.length === 0) {
       toast({ message: 'Add a due date to a task before exporting a calendar.' });
       return;

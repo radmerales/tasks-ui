@@ -1,6 +1,7 @@
 import { INBOX_DEFAULT_NAME, LIMITS } from './constants';
 import { isValidDateString } from './dates';
 import { normalizeSubtasks } from './subtasks';
+import { isTaskDone, isTaskOpen } from './task-status';
 import type { AppData, Task, TaskList, View } from '../types';
 import { INBOX_ID } from '../types';
 
@@ -22,7 +23,7 @@ export function getListName(lists: TaskList[], listId: string): string {
 }
 
 export function getListTaskCount(data: AppData, listId: string): number {
-  return data.tasks.filter((task) => !task.completed && task.listId === listId).length;
+  return data.tasks.filter((task) => isTaskOpen(task) && task.listId === listId).length;
 }
 
 export function getInboxOpenCount(data: AppData): number {
@@ -32,12 +33,12 @@ export function getInboxOpenCount(data: AppData): number {
 /** Open tasks that are due today or overdue. */
 export function getTodayCount(tasks: Task[], today: string): number {
   return tasks.filter(
-    (task) => !task.completed && task.dueDate !== null && task.dueDate <= today,
+    (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
   ).length;
 }
 
 export function getCompletedCount(tasks: Task[]): number {
-  return tasks.filter((task) => task.completed).length;
+  return tasks.filter(isTaskDone).length;
 }
 
 function sortByOrder(a: Task, b: Task): number {
@@ -60,30 +61,30 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
 
   switch (view.kind) {
     case 'inbox':
-      return tasks.filter((task) => !task.completed && task.listId === INBOX_ID).sort(sortByOrder);
+      return tasks.filter((task) => isTaskOpen(task) && task.listId === INBOX_ID).sort(sortByOrder);
     case 'list':
       return tasks
-        .filter((task) => !task.completed && task.listId === view.listId)
+        .filter((task) => isTaskOpen(task) && task.listId === view.listId)
         .sort(sortByOrder);
     case 'today':
       return tasks
         .filter(
-          (task) => !task.completed && task.dueDate !== null && task.dueDate <= today,
+          (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
         )
         .sort(sortByDueThenOrder);
     case 'upcoming':
       return tasks
-        .filter((task) => !task.completed && task.dueDate !== null && task.dueDate > today)
+        .filter((task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate > today)
         .sort(sortByDueThenOrder);
     case 'completed':
       return tasks
-        .filter((task) => task.completed)
+        .filter(isTaskDone)
         .sort((a, b) =>
           (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt),
         );
     case 'tag':
       return tasks
-        .filter((task) => !task.completed && task.tags.includes(view.tag))
+        .filter((task) => isTaskOpen(task) && task.tags.includes(view.tag))
         .sort(sortByOrder);
   }
 }
@@ -113,17 +114,17 @@ export function groupTasksByDate(tasks: Task[]): Array<{ date: string; tasks: Ta
 export function taskMatchesView(task: Task, view: View, today: string): boolean {
   switch (view.kind) {
     case 'inbox':
-      return !task.completed && task.listId === INBOX_ID;
+      return isTaskOpen(task) && task.listId === INBOX_ID;
     case 'list':
-      return !task.completed && task.listId === view.listId;
+      return isTaskOpen(task) && task.listId === view.listId;
     case 'today':
-      return !task.completed && task.dueDate !== null && task.dueDate <= today;
+      return isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today;
     case 'upcoming':
-      return !task.completed && task.dueDate !== null && task.dueDate > today;
+      return isTaskOpen(task) && task.dueDate !== null && task.dueDate > today;
     case 'completed':
-      return task.completed;
+      return isTaskDone(task);
     case 'tag':
-      return !task.completed && task.tags.includes(view.tag);
+      return isTaskOpen(task) && task.tags.includes(view.tag);
   }
 }
 
@@ -178,7 +179,7 @@ export function sanitizeData(data: AppData): AppData {
           ),
         ].slice(0, LIMITS.tagsPerTask),
         subtasks: normalizeSubtasks(task.subtasks, {
-          forceCompleted: task.completed,
+          forceCompleted: isTaskDone(task),
           now,
         }),
       };

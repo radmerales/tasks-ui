@@ -41,6 +41,43 @@ describe('backup export and import', () => {
     expect(originalTask.tags).toEqual(['work', 'focus']);
   });
 
+  it('migrates legacy completed booleans into todo/done statuses', () => {
+    const backup = createBackup(createSampleData(TODAY, NOW), NOW);
+    const legacy = JSON.parse(JSON.stringify(backup)) as {
+      data: { tasks: Array<Record<string, unknown>> };
+    };
+
+    for (const task of legacy.data.tasks) {
+      const wasCompleted = task.status === 'done';
+      delete task.status;
+      task.completed = wasCompleted;
+      if (wasCompleted) task.completedAt = null; // old files may omit the real completion time
+      else task.completedAt = null;
+    }
+
+    const result = parseBackupFile(JSON.stringify(legacy));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const byId = new Map(result.data.tasks.map((task) => [task.id, task]));
+      expect(byId.get('sample-portfolio')).toMatchObject({ status: 'done' });
+      expect(byId.get('sample-portfolio')?.completedAt).toBeTruthy();
+      expect(byId.get('sample-review-brief')).toMatchObject({
+        status: 'todo',
+        completedAt: null,
+      });
+      // Legacy files cannot express doing; those tasks migrate to todo.
+      expect(byId.get('sample-demo')).toMatchObject({ status: 'todo', completedAt: null });
+      expect(result.data.tasks.every((task) => !('completed' in task))).toBe(true);
+    }
+
+    // A task with neither status nor legacy completed flag is rejected.
+    const neither = JSON.parse(JSON.stringify(backup)) as {
+      data: { tasks: Array<Record<string, unknown>> };
+    };
+    delete neither.data.tasks[0]!.status;
+    expect(parseBackupFile(JSON.stringify(neither)).ok).toBe(false);
+  });
+
   it('accepts backups exported before subtasks existed', () => {
     const backup = createBackup(createSampleData(TODAY, NOW), NOW);
     const legacy = JSON.parse(JSON.stringify(backup)) as {
