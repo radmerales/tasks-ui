@@ -1,6 +1,6 @@
 import { addDays } from './dates';
 import { createInboxList } from './selectors';
-import type { AppData, Task, TaskList } from '../types';
+import type { AppData, Subtask, Task, TaskList } from '../types';
 import { DATA_VERSION, INBOX_ID } from '../types';
 
 /**
@@ -9,6 +9,19 @@ import { DATA_VERSION, INBOX_ID } from '../types';
  */
 export function createSampleData(today: string, now: Date = new Date()): AppData {
   const stamp = (offsetMinutes: number) => new Date(now.getTime() - offsetMinutes * 60_000).toISOString();
+  const step = (
+    id: string,
+    title: string,
+    completed = false,
+    createdOffset = 90,
+    completedOffset = 30,
+  ): Subtask => ({
+    id,
+    title,
+    completed,
+    completedAt: completed ? stamp(completedOffset) : null,
+    createdAt: stamp(createdOffset),
+  });
   const inbox = createInboxList(stamp(600));
 
   const lists: TaskList[] = [
@@ -40,6 +53,10 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       createdAt: stamp(95),
       updatedAt: stamp(95),
       order: 9,
+      subtasks: [
+        step('sample-step-read-summary', 'Read the executive summary', true, 94, 40),
+        step('sample-step-leave-comments', 'Leave comments on the timeline', false, 94),
+      ],
     },
     {
       id: 'sample-dentist',
@@ -53,6 +70,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       createdAt: stamp(80),
       updatedAt: stamp(80),
       order: 8,
+      subtasks: [],
     },
     {
       id: 'sample-groceries',
@@ -66,6 +84,10 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       createdAt: stamp(65),
       updatedAt: stamp(65),
       order: 7,
+      subtasks: [
+        step('sample-step-pantry', "Check what's already in the pantry", false, 64),
+        step('sample-step-dinner', 'Pick a dinner recipe', false, 64),
+      ],
     },
     {
       id: 'sample-demo',
@@ -79,6 +101,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       createdAt: stamp(300),
       updatedAt: stamp(300),
       order: 6,
+      subtasks: [],
     },
     {
       id: 'sample-feedback',
@@ -92,6 +115,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       createdAt: stamp(250),
       updatedAt: stamp(250),
       order: 5,
+      subtasks: [],
     },
     {
       id: 'sample-hike',
@@ -105,6 +129,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       createdAt: stamp(180),
       updatedAt: stamp(180),
       order: 4,
+      subtasks: [],
     },
     {
       id: 'sample-call-mom',
@@ -118,6 +143,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       createdAt: stamp(120),
       updatedAt: stamp(120),
       order: 3,
+      subtasks: [],
     },
     {
       id: 'sample-water-plants',
@@ -131,6 +157,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       createdAt: stamp(110),
       updatedAt: stamp(110),
       order: 2,
+      subtasks: [],
     },
     {
       id: 'sample-portfolio',
@@ -144,6 +171,10 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       createdAt: stamp(400),
       updatedAt: stamp(60 * 26),
       order: 1,
+      subtasks: [
+        step('sample-step-case-study', 'Add the design system case study', true, 420, 60 * 27),
+        step('sample-step-about-page', 'Refresh the About page', true, 420, 60 * 26),
+      ],
     },
   ];
 

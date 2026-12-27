@@ -1,5 +1,6 @@
 import { INBOX_DEFAULT_NAME, LIMITS } from './constants';
 import { isValidDateString } from './dates';
+import { normalizeSubtasks } from './subtasks';
 import type { AppData, Task, TaskList, View } from '../types';
 import { INBOX_ID } from '../types';
 
@@ -176,6 +177,10 @@ export function sanitizeData(data: AppData): AppData {
               .filter((tag) => tag.length > 0 && tag.length <= LIMITS.tagLength),
           ),
         ].slice(0, LIMITS.tagsPerTask),
+        subtasks: normalizeSubtasks(task.subtasks, {
+          forceCompleted: task.completed,
+          now,
+        }),
       };
     });
 

@@ -1,32 +1,45 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   CalendarPlus,
+  Check,
   ChevronDown,
   Download,
   ExternalLink,
+  Plus,
   Tag as TagIcon,
   Trash2,
   X,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { buildGoogleCalendarUrl, buildIcs, taskIcsFilename } from '../lib/calendar';
+import { cn } from '../lib/cn';
 import { LIMITS } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
 import { downloadFile } from '../lib/download';
+import { createId } from '../lib/ids';
 import { useTasks } from '../lib/store';
+import { getSubtaskProgress } from '../lib/subtasks';
 import { parseTagInput } from '../lib/tags';
 import { useToast } from '../lib/toast';
-import type { Task, TaskList } from '../types';
+import type { Subtask, Task, TaskList } from '../types';
 import { TagPill } from './TagPill';
 
 interface TaskDetailProps {
   task: Task;
   lists: TaskList[];
+  /** Which field receives focus when the sheet opens. */
+  initialFocus?: 'title' | 'subtask';
   onClose: () => void;
   onRequestDelete: (task: Task) => void;
 }
 
-export function TaskDetail({ task, lists, onClose, onRequestDelete }: TaskDetailProps) {
+export function TaskDetail({
+  task,
+  lists,
+  initialFocus = 'title',
+  onClose,
+  onRequestDelete,
+}: TaskDetailProps) {
   const { updateTask } = useTasks();
   const { toast } = useToast();
 
@@ -35,12 +48,93 @@ export function TaskDetail({ task, lists, onClose, onRequestDelete }: TaskDetail
   const [dueDate, setDueDate] = useState(task.dueDate ?? '');
   const [listId, setListId] = useState(task.listId);
   const [tagInput, setTagInput] = useState(task.tags.map((tag) => `#${tag}`).join(' '));
+  const [subtasks, setSubtasks] = useState<Subtask[]>(() =>
+    task.subtasks.map((subtask) => ({ ...subtask })),
+  );
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);
+  const [subtaskError, setSubtaskError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const newSubtaskRef = useRef<HTMLInputElement>(null);
 
   const parsedTags = useMemo(() => parseTagInput(tagInput), [tagInput]);
   const hasValidDueDate = isValidDateString(dueDate);
+  const subtaskProgress = getSubtaskProgress(subtasks);
+
+  useEffect(() => {
+    if (initialFocus === 'subtask' && !task.completed) {
+      newSubtaskRef.current?.focus();
+    }
+  }, [initialFocus, task.completed]);
+
+  function handleAddSubtask() {
+    const cleanTitle = newSubtaskTitle.trim();
+    if (!cleanTitle) {
+      setSubtaskError('Give the subtask a title first.');
+      newSubtaskRef.current?.focus();
+      return;
+    }
+    if (cleanTitle.length > LIMITS.subtaskTitle) {
+      setSubtaskError(`Subtask titles can be up to ${LIMITS.subtaskTitle} characters.`);
+      return;
+    }
+    if (subtasks.length >= LIMITS.subtasksPerTask) {
+      setSubtaskError(`A task can have up to ${LIMITS.subtasksPerTask} subtasks.`);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    setSubtasks((current) => [
+      ...current,
+      {
+        id: createId('subtask'),
+        title: cleanTitle,
+        completed: false,
+        completedAt: null,
+        createdAt: now,
+      },
+    ]);
+    setNewSubtaskTitle('');
+    setSubtaskError(null);
+    newSubtaskRef.current?.focus();
+  }
+
+  function handleNewSubtaskKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      handleAddSubtask();
+    }
+  }
+
+  function handleToggleDraftSubtask(id: string) {
+    if (task.completed) return;
+    const now = new Date().toISOString();
+    setSubtasks((current) =>
+      current.map((subtask) =>
+        subtask.id === id
+          ? {
+              ...subtask,
+              completed: !subtask.completed,
+              completedAt: subtask.completed ? null : now,
+            }
+          : subtask,
+      ),
+    );
+    if (subtaskError) setSubtaskError(null);
+  }
+
+  function handleRenameDraftSubtask(id: string, nextTitle: string) {
+    setSubtasks((current) =>
+      current.map((subtask) => (subtask.id === id ? { ...subtask, title: nextTitle } : subtask)),
+    );
+    if (subtaskError) setSubtaskError(null);
+  }
+
+  function handleDeleteDraftSubtask(id: string) {
+    setSubtasks((current) => current.filter((subtask) => subtask.id !== id));
+    if (subtaskError) setSubtaskError(null);
+  }
 
   const previewTask = {
     ...task,
@@ -57,6 +151,10 @@ export function TaskDetail({ task, lists, onClose, onRequestDelete }: TaskDetail
     event.preventDefault();
     const cleanTitle = title.trim();
     const tagResult = parseTagInput(tagInput);
+    const cleanedSubtasks = subtasks.map((subtask) => ({
+      ...subtask,
+      title: subtask.title.trim(),
+    }));
     let hasError = false;
 
     if (!cleanTitle) {
@@ -76,6 +174,13 @@ export function TaskDetail({ task, lists, onClose, onRequestDelete }: TaskDetail
       setTagError(null);
     }
 
+    if (cleanedSubtasks.some((subtask) => subtask.title.length === 0)) {
+      setSubtaskError("Subtask titles can't be empty. Fill it in or delete that step.");
+      hasError = true;
+    } else {
+      setSubtaskError(null);
+    }
+
     if (hasError) {
       if (!cleanTitle) titleRef.current?.focus();
       return;
@@ -87,6 +192,7 @@ export function TaskDetail({ task, lists, onClose, onRequestDelete }: TaskDetail
       tags: tagResult.tags,
       dueDate: hasValidDueDate ? dueDate : null,
       listId,
+      subtasks: cleanedSubtasks,
     });
 
     if (!updated) {
@@ -128,7 +234,7 @@ export function TaskDetail({ task, lists, onClose, onRequestDelete }: TaskDetail
             </Dialog.Close>
           </div>
           <Dialog.Description id="task-detail-description" className="sr-only">
-            Edit the title, description, due date, list, and tags for this task.
+            Edit the title, description, due date, list, tags, and subtasks for this task.
           </Dialog.Description>
 
           <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
@@ -140,7 +246,7 @@ export function TaskDetail({ task, lists, onClose, onRequestDelete }: TaskDetail
                 <input
                   ref={titleRef}
                   id="detail-title"
-                  autoFocus
+                  autoFocus={initialFocus === 'title'}
                   value={title}
                   onChange={(event) => {
                     setTitle(event.target.value);
@@ -270,6 +376,134 @@ export function TaskDetail({ task, lists, onClose, onRequestDelete }: TaskDetail
                   </div>
                 )}
               </div>
+
+              <section aria-labelledby="subtasks-heading">
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <h3 id="subtasks-heading" className="field-label mb-0">
+                    Subtasks
+                  </h3>
+                  {subtaskProgress.total > 0 && (
+                    <span
+                      className="text-xs font-medium text-faint tabular-nums"
+                      data-testid="detail-subtask-progress"
+                    >
+                      {subtaskProgress.completed}/{subtaskProgress.total} done
+                    </span>
+                  )}
+                </div>
+
+                {subtasks.length === 0 && !task.completed && (
+                  <p className="mb-2.5 text-xs leading-5 text-faint">
+                    Break this task into smaller steps.
+                  </p>
+                )}
+
+                {subtasks.length > 0 && (
+                  <ul className="mb-2.5 space-y-0.5" aria-label="Subtasks">
+                    {subtasks.map((subtask, index) => (
+                      <li
+                        key={subtask.id}
+                        className="group/subtask flex items-center gap-2 rounded-lg px-1.5 py-1 transition-colors hover:bg-hover/70"
+                        data-testid="detail-subtask-row"
+                      >
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={subtask.completed}
+                          aria-label={
+                            subtask.completed
+                              ? `Mark subtask "${subtask.title}" as not completed`
+                              : `Complete subtask "${subtask.title}"`
+                          }
+                          disabled={task.completed}
+                          onClick={() => handleToggleDraftSubtask(subtask.id)}
+                          className={cn(
+                            'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                            subtask.completed
+                              ? 'border-accent bg-accent text-white'
+                              : 'border-[#bbb6b2] bg-canvas text-accent hover:border-accent hover:bg-accent-soft',
+                          )}
+                        >
+                          <Check
+                            size={10}
+                            strokeWidth={3}
+                            aria-hidden="true"
+                            className={cn(
+                              'transition-opacity',
+                              subtask.completed
+                                ? 'opacity-100'
+                                : 'opacity-0 group-hover/subtask:opacity-100',
+                            )}
+                          />
+                        </button>
+                        <input
+                          value={subtask.title}
+                          onChange={(event) =>
+                            handleRenameDraftSubtask(subtask.id, event.target.value)
+                          }
+                          maxLength={LIMITS.subtaskTitle}
+                          aria-label={`Subtask title ${index + 1}`}
+                          className={cn(
+                            'min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none transition-colors hover:border-line focus:border-accent/60 focus:bg-canvas focus:ring-2 focus:ring-accent/10',
+                            subtask.completed ? 'text-faint line-through' : 'text-ink',
+                          )}
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDraftSubtask(subtask.id)}
+                          aria-label={`Delete subtask "${subtask.title}"`}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-faint opacity-0 transition-all hover:bg-hover hover:text-danger focus-visible:opacity-100 group-hover/subtask:opacity-100 max-md:opacity-100"
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {!task.completed ? (
+                  <div className="flex items-center gap-1.5 rounded-lg border border-dashed border-line-strong bg-canvas px-2.5 py-1.5 transition-colors focus-within:border-accent/60">
+                    <Plus size={15} className="shrink-0 text-faint" aria-hidden="true" />
+                    <input
+                      ref={newSubtaskRef}
+                      id="new-subtask"
+                      value={newSubtaskTitle}
+                      onChange={(event) => {
+                        setNewSubtaskTitle(event.target.value);
+                        if (subtaskError) setSubtaskError(null);
+                      }}
+                      onKeyDown={handleNewSubtaskKeyDown}
+                      maxLength={LIMITS.subtaskTitle}
+                      placeholder="Add a subtask…"
+                      aria-label="Add a subtask"
+                      aria-invalid={subtaskError ? 'true' : undefined}
+                      aria-describedby={subtaskError ? 'subtask-error' : undefined}
+                      className="min-w-0 flex-1 bg-transparent py-1 text-[13px] text-ink outline-none placeholder:text-faint"
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddSubtask}
+                      disabled={!newSubtaskTitle.trim()}
+                      className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-accent transition-colors hover:bg-accent-soft disabled:opacity-50"
+                    >
+                      Add
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs leading-5 text-faint">
+                    Reopen this task to check off or add subtasks.
+                  </p>
+                )}
+
+                {subtaskError && (
+                  <p id="subtask-error" role="alert" className="mt-1.5 text-xs text-danger">
+                    {subtaskError}
+                  </p>
+                )}
+              </section>
 
               {googleCalendarUrl && (
                 <section

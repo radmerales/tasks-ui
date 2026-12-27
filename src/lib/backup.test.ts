@@ -23,7 +23,75 @@ describe('backup export and import', () => {
       expect(result.data.tasks.find((task) => task.id === 'sample-review-brief')).toEqual(
         data.tasks.find((task) => task.id === 'sample-review-brief'),
       );
+      expect(
+        result.data.tasks.find((task) => task.id === 'sample-review-brief')?.subtasks,
+      ).toHaveLength(2);
     }
+  });
+
+  it('returns a detached copy so editing a backup never mutates live tasks', () => {
+    const data = createSampleData(TODAY, NOW);
+    const backup = createBackup(data, NOW);
+    const backupTask = backup.data.tasks.find((task) => task.id === 'sample-review-brief')!;
+    backupTask.subtasks[0]!.title = 'Changed in backup';
+    backupTask.tags.push('extra');
+
+    const originalTask = data.tasks.find((task) => task.id === 'sample-review-brief')!;
+    expect(originalTask.subtasks[0]?.title).toBe('Read the executive summary');
+    expect(originalTask.tags).toEqual(['work', 'focus']);
+  });
+
+  it('accepts backups exported before subtasks existed', () => {
+    const backup = createBackup(createSampleData(TODAY, NOW), NOW);
+    const legacy = JSON.parse(JSON.stringify(backup)) as {
+      data: { tasks: Array<Record<string, unknown>> };
+    };
+    for (const task of legacy.data.tasks) delete task.subtasks;
+
+    const result = parseBackupFile(JSON.stringify(legacy));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.tasks).toHaveLength(9);
+      expect(result.data.tasks.every((task) => Array.isArray(task.subtasks))).toBe(true);
+      expect(result.data.tasks.every((task) => task.subtasks.length === 0)).toBe(true);
+    }
+  });
+
+  it('validates subtask fields and repairs duplicate subtask IDs', () => {
+    const data = createSampleData(TODAY, NOW);
+    const duplicateIds = createBackup(data, NOW);
+    const review = duplicateIds.data.tasks.find((task) => task.id === 'sample-review-brief')!;
+    review.subtasks[1]!.id = review.subtasks[0]!.id;
+
+    const repaired = parseBackupFile(JSON.stringify(duplicateIds));
+    expect(repaired.ok).toBe(true);
+    if (repaired.ok) {
+      const subtasks = repaired.data.tasks.find((task) => task.id === 'sample-review-brief')!.subtasks;
+      expect(subtasks).toHaveLength(2);
+      expect(new Set(subtasks.map((step) => step.id)).size).toBe(2);
+    }
+
+    const emptyTitle = createBackup(data, NOW);
+    const emptyStep = emptyTitle.data.tasks.find((task) => task.id === 'sample-review-brief')!;
+    emptyStep.subtasks[0]!.title = '   ';
+    expect(parseBackupFile(JSON.stringify(emptyTitle)).ok).toBe(false);
+
+    const tooMany = createBackup(data, NOW);
+    const withMany = tooMany.data.tasks.find((task) => task.id === 'sample-review-brief')!;
+    withMany.subtasks = Array.from({ length: LIMITS.subtasksPerTask + 1 }, (_, index) => ({
+      id: `sub-${index}`,
+      title: `Step ${index}`,
+      completed: false,
+      completedAt: null,
+      createdAt: NOW.toISOString(),
+    }));
+    expect(parseBackupFile(JSON.stringify(tooMany)).ok).toBe(false);
+
+    const notArray = createBackup(data, NOW) as unknown as {
+      data: { tasks: Array<Record<string, unknown>> };
+    };
+    notArray.data.tasks[0]!.subtasks = 'nope';
+    expect(parseBackupFile(JSON.stringify(notArray)).ok).toBe(false);
   });
 
   it('adds Inbox when a hand-edited backup omits it', () => {

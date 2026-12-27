@@ -46,7 +46,7 @@ import { useTasks } from './lib/store';
 import { summarizeTags } from './lib/tags';
 import { useToast } from './lib/toast';
 import { useToday } from './lib/useToday';
-import type { AppData, Task, TaskList, View } from './types';
+import type { AppData, Subtask, Task, TaskList, View } from './types';
 
 const HIDDEN_SIDEBAR_CLASS = 'hidden md:block';
 
@@ -69,6 +69,8 @@ export default function App() {
     dismissedStorageWarning,
     dismissStorageWarning,
     setTaskCompleted,
+    restoreTaskCompletion,
+    setSubtaskCompleted,
     deleteTask,
     restoreTask,
     addList,
@@ -84,6 +86,7 @@ export default function App() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddFocusToken, setQuickAddFocusToken] = useState(0);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const [detailFocus, setDetailFocus] = useState<'title' | 'subtask'>('title');
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -184,27 +187,56 @@ export default function App() {
   );
 
   const handleOpenTask = useCallback((task: Task) => {
+    setDetailFocus('title');
+    setDetailTaskId(task.id);
+  }, []);
+
+  const handleAddSubtask = useCallback((task: Task) => {
+    setDetailFocus('subtask');
     setDetailTaskId(task.id);
   }, []);
 
   const handleToggleTask = useCallback(
     (task: Task) => {
+      const snapshot = task;
       const completing = !task.completed;
       const updated = setTaskCompleted(task.id, completing);
 
       if (completing && updated) {
         toast({
-          message: 'Task completed',
+          message:
+            snapshot.subtasks.length > 0
+              ? 'Task completed with its subtasks'
+              : 'Task completed',
           action: {
             label: 'Undo',
             onClick: () => {
-              setTaskCompleted(task.id, false);
+              // Restore the exact checklist state (including already-completed steps).
+              restoreTaskCompletion(snapshot);
             },
           },
         });
       }
     },
-    [setTaskCompleted, toast],
+    [restoreTaskCompletion, setTaskCompleted, toast],
+  );
+
+  const handleToggleSubtask = useCallback(
+    (task: Task, subtask: Subtask) => {
+      const updated = setSubtaskCompleted(task.id, subtask.id, true);
+      if (updated) {
+        toast({
+          message: 'Subtask completed',
+          action: {
+            label: 'Undo',
+            onClick: () => {
+              setSubtaskCompleted(task.id, subtask.id, false);
+            },
+          },
+        });
+      }
+    },
+    [setSubtaskCompleted, toast],
   );
 
   const handleRequestDeleteTask = useCallback((task: Task) => {
@@ -602,7 +634,9 @@ export default function App() {
               view={view}
               today={today}
               onOpenTask={handleOpenTask}
+              onAddSubtask={handleAddSubtask}
               onToggleTask={handleToggleTask}
+              onToggleSubtask={handleToggleSubtask}
               onRequestDeleteTask={handleRequestDeleteTask}
               onTagClick={handleTagClick}
               onOpenQuickAdd={openQuickAdd}
@@ -633,6 +667,7 @@ export default function App() {
         <TaskDetail
           task={detailTask}
           lists={data.lists}
+          initialFocus={detailFocus}
           onClose={() => setDetailTaskId(null)}
           onRequestDelete={handleRequestDeleteTask}
         />
@@ -655,7 +690,10 @@ export default function App() {
           description={
             <>
               <span className="font-medium text-ink">“{deleteTaskTarget.title}”</span> will be
-              removed from this browser. You can undo right after.
+              removed from this browser
+              {deleteTaskTarget.subtasks.length > 0 &&
+                `, along with its ${pluralize(deleteTaskTarget.subtasks.length, 'subtask')}`}
+              . You can undo right after.
             </>
           }
           confirmLabel="Delete task"

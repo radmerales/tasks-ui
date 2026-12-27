@@ -18,7 +18,8 @@ Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and
 - **Quick add with `t`** — add a task in seconds. Type `#tags` inline (for example `Email Sam about launch #work #urgent`); tags become colored chips and are removed from the title. Set a list and due date from the same row, and press `Enter` repeatedly to add several tasks in a row.
 - **Command panel with `/`** — search every action: add a task, jump to any view/list/tag, export backups or calendars, and view shortcuts. Full keyboard navigation with arrow keys, `Home`/`End`, `Enter`, and `Esc`.
 - **Todoist-inspired views** — Inbox, Today (with an Overdue section), Upcoming grouped by day, Completed, custom lists, and tag filters.
-- **Task management** — create, edit, complete/reopen with undo, and delete with confirmation and undo. Task details include title, description, due date, list, and tags.
+- **Task management** — create, edit, complete/reopen with undo, and delete with confirmation and undo. Task details include title, description, due date, list, tags, and subtasks.
+- **Subtasks** — break a task into smaller steps from Task details or the task menu's **Add subtask** action. Open steps appear nested under their parent with a progress count, and can be checked off directly from the list or from Task details. Completing a parent checks off its remaining steps; Undo restores the exact previous checklist, and reopening the parent resets the steps. Completed parents keep subtask checkboxes disabled until reopened.
 - **Lists** — create, rename, and delete lists. Deleting a list moves its tasks to Inbox instead of deleting them.
 - **Tags with `#`** — normalized case-insensitively, validated, clickable from any task, and summarized in the sidebar.
 - **Calendar without an account** — add a dated task to Google Calendar with a prefilled all-day event link, download a single task as `.ics`, or export every open dated task as `.ics` for Google Calendar, Apple Calendar, or Outlook.
@@ -57,17 +58,17 @@ Tasks UI deliberately has no OAuth or Google account connection. That means:
 
 - **Add to Google Calendar** opens `calendar.google.com` with an all-day event prefilled from the task title, due date, description, and tags. Google asks you to save it; Tasks UI never talks to Google's API.
 - **Download .ics** in task details exports one task. **Export calendar (.ics)** in the data menu exports all open tasks that have a due date. The generated calendar follows RFC 5545 (escaped text, 75-octet line folding, stable task UIDs, exclusive all-day end dates).
-- **One-way only.** Editing or deleting an event in your calendar does not change the task, and changing a task does not update an event you already added. Tasks without a due date and completed tasks are not included in the full export.
+- **One-way only.** Editing or deleting an event in your calendar does not change the task, and changing a task does not update an event you already added. Tasks without a due date and completed tasks are not included in the full export. Subtasks stay in Tasks UI and are not added as separate calendar events.
 - **No API event editing.** Google Calendar's API requires per-user OAuth to write events. Any anonymous "edit calendar" link would expose calendar control, so it is not supported.
 
 > Google Calendar is a trademark of Google LLC. Tasks UI is an independent project and is not affiliated with Google or Doist (Todoist).
 
 ## Your data
 
-- Tasks, lists, and tags live in an IndexedDB database named `tasks-ui` in the current browser profile.
+- Tasks (including their subtasks), lists, and tags live in an IndexedDB database named `tasks-ui` in the current browser profile.
 - Multiple tabs stay in sync through a `BroadcastChannel` and the data stays available offline after the page has loaded.
 - Clearing site data, using private browsing, or browser storage eviction removes tasks. **Export a JSON backup regularly** from **Data & shortcuts** or the command panel.
-- Importing a backup replaces current data after showing how many tasks and lists will be replaced. Invalid JSON, wrong file shapes, oversized files (over 5 MB), duplicate IDs, and invalid fields are rejected without touching your data.
+- Importing a backup replaces current data after showing how many tasks and lists will be replaced. Invalid JSON, wrong file shapes, oversized files (over 5 MB), duplicate IDs, and invalid fields are rejected without touching your data. Backups exported before subtasks existed still import, with empty checklists.
 - If IndexedDB is unavailable, the app keeps working in memory for the session and shows a warning banner so you can export a backup before leaving.
 
 ### Privacy and security
@@ -99,6 +100,7 @@ src/
     calendar.ts           RFC 5545 .ics + Google Calendar template links
     dates.ts              local date-only helpers (no timezone drift)
     selectors.ts          view selectors, counts, sanitization
+    subtasks.ts           checklist normalization and progress helpers
     tags.ts               #tag parsing, normalization, summaries
     router.ts             hash routing for GitHub Pages
     sample-data.ts        optional starter tasks

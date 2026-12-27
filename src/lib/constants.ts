@@ -3,6 +3,8 @@ export const LIMITS = {
   taskDescription: 10_000,
   tagLength: 32,
   tagsPerTask: 20,
+  subtaskTitle: 300,
+  subtasksPerTask: 50,
   listName: 80,
   lists: 200,
   tasks: 10_000,

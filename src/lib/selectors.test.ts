@@ -30,6 +30,7 @@ function makeTask(overrides: Partial<Task>): Task {
     createdAt: '2026-12-20T10:00:00.000Z',
     updatedAt: '2026-12-20T10:00:00.000Z',
     order: 1,
+    subtasks: [],
     ...overrides,
   };
 }
@@ -174,5 +175,40 @@ describe('list validation and sanitization', () => {
     });
     expect(cleaned.tasks[1]?.dueDate).toBeNull();
     expect(cleaned.tasks[2]?.title).toBe('Untitled task');
+  });
+
+  it('cleans subtasks when sanitizing, including completed parents', () => {
+    const now = '2026-12-27T10:00:00.000Z';
+    const cleaned = sanitizeData({
+      version: DATA_VERSION,
+      lists: [createSampleData(TODAY).lists[0]!],
+      tasks: [
+        makeTask({
+          id: 'open-parent',
+          subtasks: [
+            { id: 'a', title: '  First  ', completed: false, completedAt: null, createdAt: now },
+            { id: 'b', title: '   ', completed: false, completedAt: null, createdAt: now },
+          ],
+        }),
+        makeTask({
+          id: 'done-parent',
+          completed: true,
+          completedAt: now,
+          subtasks: [
+            { id: 'c', title: 'Should become done', completed: false, completedAt: null, createdAt: now },
+          ],
+        }),
+      ],
+    });
+
+    expect(cleaned.tasks[0]?.subtasks).toEqual([
+      { id: 'a', title: 'First', completed: false, completedAt: null, createdAt: now },
+    ]);
+    expect(cleaned.tasks[1]?.subtasks[0]).toMatchObject({
+      id: 'c',
+      title: 'Should become done',
+      completed: true,
+    });
+    expect(cleaned.tasks[1]?.subtasks[0]?.completedAt).not.toBeNull();
   });
 });

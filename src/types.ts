@@ -1,6 +1,14 @@
 export const DATA_VERSION = 1 as const;
 export const INBOX_ID = 'inbox';
 
+export interface Subtask {
+  id: string;
+  title: string;
+  completed: boolean;
+  completedAt: string | null;
+  createdAt: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -15,6 +23,8 @@ export interface Task {
   updatedAt: string;
   /** Higher values sort first within a list. */
   order: number;
+  /** Lightweight checklist steps owned by this task; never shown as standalone tasks. */
+  subtasks: Subtask[];
 }
 
 export interface TaskList {
@@ -47,5 +57,5 @@ export interface TaskDraft {
 }
 
 export type TaskPatch = Partial<
-  Pick<Task, 'title' | 'description' | 'tags' | 'dueDate' | 'listId'>
+  Pick<Task, 'title' | 'description' | 'tags' | 'dueDate' | 'listId' | 'subtasks'>
 >;

@@ -5,6 +5,8 @@ import {
   CalendarPlus,
   Check,
   List as ListIcon,
+  ListPlus,
+  ListTree,
   MoreHorizontal,
   Pencil,
   RotateCcw,
@@ -14,7 +16,8 @@ import { buildGoogleCalendarUrl } from '../lib/calendar';
 import { cn } from '../lib/cn';
 import { formatDueLabel } from '../lib/dates';
 import { getListName } from '../lib/selectors';
-import type { Task, TaskList } from '../types';
+import { getSubtaskProgress } from '../lib/subtasks';
+import type { Subtask, Task, TaskList } from '../types';
 import { TagPill } from './TagPill';
 
 interface TaskRowProps {
@@ -23,7 +26,9 @@ interface TaskRowProps {
   today: string;
   showList: boolean;
   onOpen: (task: Task) => void;
+  onAddSubtask: (task: Task) => void;
   onToggle: (task: Task) => void;
+  onToggleSubtask: (task: Task, subtask: Subtask) => void;
   onRequestDelete: (task: Task) => void;
   onTagClick: (tag: string) => void;
 }
@@ -36,7 +41,9 @@ export function TaskRow({
   today,
   showList,
   onOpen,
+  onAddSubtask,
   onToggle,
+  onToggleSubtask,
   onRequestDelete,
   onTagClick,
 }: TaskRowProps) {
@@ -46,7 +53,14 @@ export function TaskRow({
 
   const visibleTags = task.tags.slice(0, MAX_VISIBLE_TAGS);
   const hiddenTagCount = task.tags.length - visibleTags.length;
-  const hasMeta = showList || task.dueDate !== null || task.description.trim().length > 0 || task.tags.length > 0;
+  const subtaskProgress = getSubtaskProgress(task.subtasks ?? []);
+  const openSubtasks = task.completed ? [] : subtaskProgress.open;
+  const hasMeta =
+    showList ||
+    task.dueDate !== null ||
+    task.description.trim().length > 0 ||
+    task.tags.length > 0 ||
+    subtaskProgress.total > 0;
 
   function handleAddToCalendar() {
     if (!task.dueDate) return;
@@ -148,6 +162,20 @@ export function TaskRow({
               </span>
             )}
 
+            {subtaskProgress.total > 0 && (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 font-medium',
+                  task.completed ? 'text-faint' : 'text-muted',
+                )}
+                title={`${subtaskProgress.completed} of ${subtaskProgress.total} subtasks completed`}
+                data-testid="subtask-progress"
+              >
+                <ListTree size={12} aria-hidden="true" />
+                {subtaskProgress.completed}/{subtaskProgress.total}
+              </span>
+            )}
+
             {visibleTags.length > 0 && (
               <span className="inline-flex flex-wrap items-center gap-1">
                 {visibleTags.map((tag) => (
@@ -172,6 +200,40 @@ export function TaskRow({
             )}
           </div>
         )}
+
+        {openSubtasks.length > 0 && (
+          <ul
+            className="mt-2 space-y-1.5 border-l-2 border-line pl-3"
+            aria-label={`Open subtasks for ${task.title}`}
+          >
+            {openSubtasks.map((subtask) => (
+              <li key={subtask.id} className="flex items-start gap-2.5" data-testid="subtask-row">
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={false}
+                  aria-label={`Complete subtask "${subtask.title}"`}
+                  data-testid="subtask-checkbox"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onToggleSubtask(task, subtask);
+                  }}
+                  className="group/sub mt-[2px] flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[#bbb6b2] bg-canvas text-accent transition-colors hover:border-accent hover:bg-accent-soft"
+                >
+                  <Check
+                    size={10}
+                    strokeWidth={3}
+                    aria-hidden="true"
+                    className="opacity-0 transition-opacity group-hover/sub:opacity-100"
+                  />
+                </button>
+                <span className="min-w-0 flex-1 text-[13px] leading-[19px] text-ink">
+                  {subtask.title}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <DropdownMenu.Root modal={false}>
@@ -195,6 +257,12 @@ export function TaskRow({
               <Pencil size={15} className="text-muted" aria-hidden="true" />
               Edit task
             </DropdownMenu.Item>
+            {!task.completed && (
+              <DropdownMenu.Item className="menu-item" onSelect={() => onAddSubtask(task)}>
+                <ListPlus size={15} className="text-muted" aria-hidden="true" />
+                Add subtask
+              </DropdownMenu.Item>
+            )}
             {task.dueDate && !task.completed && (
               <DropdownMenu.Item className="menu-item" onSelect={handleAddToCalendar}>
                 <CalendarPlus size={15} className="text-muted" aria-hidden="true" />

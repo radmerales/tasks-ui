@@ -24,6 +24,16 @@ const tagSchema = z
     'Tags must be lowercase letters, numbers, hyphens or underscores',
   );
 
+const subtaskSchema = z
+  .object({
+    id: idSchema,
+    title: z.string().trim().min(1).max(LIMITS.subtaskTitle),
+    completed: z.boolean(),
+    completedAt: timestampSchema.nullable(),
+    createdAt: timestampSchema,
+  })
+  .strict();
+
 const taskSchema = z
   .object({
     id: idSchema,
@@ -40,6 +50,8 @@ const taskSchema = z
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
     order: z.number().finite(),
+    // Backups from before subtasks existed omit this field; default them to an empty checklist.
+    subtasks: z.array(subtaskSchema).max(LIMITS.subtasksPerTask).default([]),
   })
   .strict();
 
@@ -79,7 +91,11 @@ export function createBackup(data: AppData, now: Date = new Date()): BackupFile 
     data: {
       version: data.version,
       lists: data.lists.map((list) => ({ ...list })),
-      tasks: data.tasks.map((task) => ({ ...task, tags: [...task.tags] })),
+      tasks: data.tasks.map((task) => ({
+        ...task,
+        tags: [...task.tags],
+        subtasks: task.subtasks.map((subtask) => ({ ...subtask })),
+      })),
     },
   };
 }
