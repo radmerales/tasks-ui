@@ -14,7 +14,12 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { buildGoogleCalendarUrl } from '../lib/calendar';
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
-import { getDirectChildren, getSubtaskProgress, getTaskDepth } from '../lib/hierarchy';
+import {
+  getDirectChildren,
+  getRootTask,
+  getSubtaskProgress,
+  getTaskDepth,
+} from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
 import { parseTagInput } from '../lib/tags';
 import type { Task, TaskList } from '../types';
@@ -79,7 +84,13 @@ export function TaskDetail({
     }
   }, [canAddNested, initialFocus]);
 
-  function handleAddSubtask() {
+  /**
+   * Adds a subtask under the current task. With `inMainTask` (Ctrl/Cmd+Enter), the new
+   * subtask is attached to the top-level main task instead. When the current task is
+   * itself a subtask, the pop-up then moves into that new sibling instead of creating
+   * a nested subtask of the current one.
+   */
+  function handleAddSubtask(inMainTask = false) {
     if (isDone) return;
     const cleanSubtaskTitle = newSubtaskTitle.trim();
     if (!cleanSubtaskTitle) {
@@ -96,8 +107,11 @@ export function TaskDetail({
       return;
     }
 
+    const mainTask = getRootTask(tasks, task.id);
+    const targetParentId = inMainTask ? (mainTask?.id ?? task.id) : task.id;
+
     // Subtasks are real task elements and are saved immediately; no need to press Save changes.
-    const created = addSubtask(task.id, cleanSubtaskTitle);
+    const created = addSubtask(targetParentId, cleanSubtaskTitle);
     if (!created) {
       setSubtaskError("Couldn't add that subtask right now. Try again.");
       return;
@@ -105,13 +119,21 @@ export function TaskDetail({
 
     setNewSubtaskTitle('');
     setSubtaskError(null);
+
+    if (created.parentId !== task.id) {
+      // Ctrl/Cmd+Enter from inside a subtask: move into the new sibling in the main task.
+      onOpenTask(created);
+      return;
+    }
+
     newSubtaskRef.current?.focus();
   }
 
   function handleNewSubtaskKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Enter') {
       event.preventDefault();
-      handleAddSubtask();
+      const inMainTask = !event.altKey && (event.ctrlKey || event.metaKey);
+      handleAddSubtask(inMainTask);
     }
   }
 
@@ -474,7 +496,7 @@ export function TaskDetail({
                     />
                     <button
                       type="button"
-                      onClick={handleAddSubtask}
+                      onClick={() => handleAddSubtask(false)}
                       disabled={!newSubtaskTitle.trim()}
                       className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-accent transition-colors hover:bg-accent-soft disabled:opacity-50"
                     >

@@ -5,6 +5,7 @@ import {
   getDescendantTasks,
   getDirectChildren,
   getOpenSubtasks,
+  getRootTask,
   getSubtaskProgress,
   getSubtreeIds,
   getSubtreeTasks,
@@ -66,6 +67,12 @@ describe('task hierarchy helpers', () => {
       task('deep', { parentId: 'first-a', order: 1 }),
       task('other-root', { order: 1 }),
     ];
+
+    expect(getRootTask(tasks, 'root')?.id).toBe('root');
+    expect(getRootTask(tasks, 'first')?.id).toBe('root');
+    expect(getRootTask(tasks, 'deep')?.id).toBe('root');
+    expect(getRootTask(tasks, 'other-root')?.id).toBe('other-root');
+    expect(getRootTask(tasks, 'missing')).toBeNull();
 
     expect(getDirectChildren(tasks, 'root').map((entry) => entry.id)).toEqual(['first', 'second']);
     expect(getSubtreeTasks(tasks, 'root').map((entry) => entry.id)).toEqual([

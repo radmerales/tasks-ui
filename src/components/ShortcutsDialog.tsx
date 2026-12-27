@@ -9,7 +9,12 @@ interface ShortcutsDialogProps {
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['t'], label: 'Open quick add' },
   { keys: ['/'], label: 'Open the command panel' },
-  { keys: ['Enter'], label: 'Add the task or run the highlighted command' },
+  { keys: ['Ctrl/⌘', 'Enter'], label: 'In quick add: add the task and start adding subtasks' },
+  { keys: ['Enter'], label: 'Add the task, add a subtask, or run the highlighted command' },
+  {
+    keys: ['Ctrl/⌘', 'Enter'],
+    label: 'In Add a subtask: add it under the main task and move into it',
+  },
   { keys: ['Esc'], label: 'Close quick add, a dialog, or the command panel' },
   { keys: ['↑', '↓'], label: 'Move through command panel results' },
 ];
@@ -30,8 +35,9 @@ export function ShortcutsDialog({ onClose }: ShortcutsDialogProps) {
               <Dialog.Title className="text-[17px] font-semibold tracking-[-0.01em] text-ink">
                 Keyboard shortcuts
               </Dialog.Title>
-              <Dialog.Description id="shortcuts-description" className="mt-1 text-[13px] text-muted">
-                Shortcuts work whenever you are not typing in a field.
+              <Dialog.Description id="shortcuts-description" className="mt-1 text-[13px] leading-5 text-muted">
+                Global shortcuts work outside fields. Quick-add and subtask shortcuts work in
+                their own inputs.
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>

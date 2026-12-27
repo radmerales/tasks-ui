@@ -977,6 +977,79 @@ test.describe('Tasks UI', () => {
     await expect(migratedRow.getByTestId('subtask-status')).toHaveAttribute('data-status', 'todo');
   });
 
+  test('Ctrl+Enter starts subtasks from quick add and moves from a subtask to a main-task sibling', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    const quickAddInput = page.getByLabel('Task title');
+    await quickAddInput.fill('Launch plan');
+    await quickAddInput.press('Control+Enter');
+
+    // Quick add created the root task and jumped straight into its subtask composer.
+    let dialog = page.getByRole('dialog', { name: 'Task details' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Launch plan');
+    let composer = dialog.getByLabel('Add a subtask');
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue('');
+
+    // Enter adds a child of the current task (the main task here).
+    await composer.fill('Phase one');
+    await composer.press('Enter');
+    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(1);
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue('');
+
+    // Ctrl+Enter on the main task's own composer adds another subtask under it and stays here.
+    await composer.fill('Phase two');
+    await composer.press('Control+Enter');
+    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(2);
+    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('0/2 done');
+    await expect(dialog.getByRole('heading', { name: 'Subtasks' })).toBeVisible();
+    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Launch plan');
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue('');
+
+    // Open the Phase one subtask: Enter nests a detail inside it.
+    await dialog.getByRole('button', { name: 'Edit subtask "Phase one"' }).click();
+    dialog = page.getByRole('dialog', { name: 'Subtask details' });
+    await expect(dialog.getByTestId('subtask-parent-context')).toContainText(
+      'Subtask of Launch plan',
+    );
+    composer = dialog.getByLabel('Add a subtask');
+    await composer.fill('Phase one detail');
+    await composer.press('Enter');
+    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(1);
+    await expect(dialog.getByTestId('detail-subtask-row')).toContainText('Phase one detail');
+
+    // Ctrl+Enter inside a subtask must NOT nest a child under Phase one. It creates
+    // another subtask of the main task and moves the pop-up into that new sibling.
+    await composer.fill('Phase three');
+    await composer.press('Control+Enter');
+    dialog = page.getByRole('dialog', { name: 'Subtask details' });
+    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Phase three');
+    await expect(dialog.getByLabel('Title', { exact: true })).toBeFocused();
+    await expect(dialog.getByTestId('subtask-parent-context')).toContainText(
+      'Subtask of Launch plan',
+    );
+    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(0);
+    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close task details' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Tree shape: Phase three sits under Launch plan after Phase two, not inside Phase one.
+    const rootRow = page.getByTestId('task-row').filter({ hasText: 'Launch plan' });
+    await expect(rootRow).toBeVisible();
+    await expect(rootRow.getByTestId('subtask-progress')).toHaveText('0/4');
+    await expect(rootRow.getByTestId('subtask-title')).toHaveText([
+      'Phase one',
+      'Phase one detail',
+      'Phase two',
+      'Phase three',
+    ]);
+  });
+
   test('production CSP is present, no off-origin requests load, and skip link preserves routing', async ({
     page,
   }) => {

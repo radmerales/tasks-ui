@@ -602,6 +602,7 @@ export default function App() {
                 focusToken={quickAddFocusToken}
                 onClose={() => setQuickAddOpen(false)}
                 onCreated={handleQuickAddCreated}
+                onOpenSubtasks={handleAddSubtask}
               />
             ) : view.kind !== 'completed' ? (
               <AddTaskTrigger onClick={openQuickAdd} />

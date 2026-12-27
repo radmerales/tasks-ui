@@ -44,6 +44,8 @@ interface QuickAddProps {
   focusToken: number;
   onClose: () => void;
   onCreated: (task: Task) => void;
+  /** Opens the task details pop-up focused on its "Add a subtask" input. */
+  onOpenSubtasks: (task: Task) => void;
 }
 
 function initialContext(view: View, today: string, lists: TaskList[]) {
@@ -85,7 +87,15 @@ function contextSegments(tag: string | null): QuickAddSegment[] {
   return tag ? [{ kind: 'tag', tag }] : [];
 }
 
-export function QuickAdd({ view, today, lists, focusToken, onClose, onCreated }: QuickAddProps) {
+export function QuickAdd({
+  view,
+  today,
+  lists,
+  focusToken,
+  onClose,
+  onCreated,
+  onOpenSubtasks,
+}: QuickAddProps) {
   const { data, addTask } = useTasks();
   const initial = useMemo(() => initialContext(view, today, lists), [lists, today, view]);
 
@@ -175,6 +185,13 @@ export function QuickAdd({ view, today, lists, focusToken, onClose, onCreated }:
   function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
 
+    // Ctrl/Cmd+Enter adds the task and opens its subtask composer right away.
+    if (event.key === 'Enter' && !event.altKey && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      submitQuickAdd(true);
+      return;
+    }
+
     if (showSuggestions) {
       const count = suggestions.length;
 
@@ -226,8 +243,12 @@ export function QuickAdd({ view, today, lists, focusToken, onClose, onCreated }:
     }
   }
 
-  function handleSubmit(event: FormEvent) {
+  function handleFormSubmit(event: FormEvent) {
     event.preventDefault();
+    submitQuickAdd(false);
+  }
+
+  function submitQuickAdd(openSubtasks: boolean) {
     const finalized = finalizeQuickAdd(segments, input);
 
     if (!finalized.title) {
@@ -264,7 +285,12 @@ export function QuickAdd({ view, today, lists, focusToken, onClose, onCreated }:
     setSuggestionsDismissed(false);
     setError(null);
     onCreated(task);
-    focusInput();
+
+    if (openSubtasks) {
+      onOpenSubtasks(task);
+    } else {
+      focusInput();
+    }
   }
 
   function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
@@ -277,7 +303,7 @@ export function QuickAdd({ view, today, lists, focusToken, onClose, onCreated }:
   return (
     <div className="relative mb-3">
       <form
-        onSubmit={handleSubmit}
+        onSubmit={handleFormSubmit}
         onKeyDown={handleFormKeyDown}
         aria-label="Quick add task"
         className="rounded-xl border border-line-strong bg-canvas shadow-card transition-[border-color,box-shadow] focus-within:border-accent/50 focus-within:shadow-[0_3px_16px_rgb(0_0_0/0.08),0_0_0_3px_rgb(220_76_62/0.08)]"
@@ -467,9 +493,15 @@ export function QuickAdd({ view, today, lists, focusToken, onClose, onCreated }:
 
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden items-center gap-1 sm:inline-flex" aria-hidden="true">
+              <Kbd>Ctrl</Kbd>
               <Kbd>Enter</Kbd>
+              <span className="ml-0.5 text-[11px] text-faint">subtasks</span>
             </span>
-            <button type="submit" className="btn btn-primary h-8 rounded-lg px-3 py-1 text-[13px]">
+            <button
+              type="submit"
+              className="btn btn-primary h-8 rounded-lg px-3 py-1 text-[13px]"
+              title="Add task (Ctrl+Enter adds it and starts adding subtasks)"
+            >
               <Plus size={15} strokeWidth={2.5} aria-hidden="true" />
               Add task
             </button>
@@ -489,7 +521,8 @@ export function QuickAdd({ view, today, lists, focusToken, onClose, onCreated }:
             Type a task title. Type # to open tag suggestions, then use the up and down arrows or
             Tab to cycle suggestions. Press Enter to select a tag without adding the task, or
             Space to finish the tag and add a space. Press Enter with no suggestion open to add
-            the task, or Escape to close quick add.
+            the task, or Control+Enter to add the task and start adding subtasks. Press Escape to
+            close quick add.
           </p>
         )}
       </form>
