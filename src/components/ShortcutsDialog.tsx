@@ -18,6 +18,8 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
     label: 'While adding subtasks inline: add another subtask to the main task',
   },
   { keys: ['Enter'], label: 'Add the task or subtask, or run the highlighted command' },
+  { keys: ['Enter'], label: 'In a popup: confirm the primary action (save, delete, replace)' },
+  { keys: ['Shift', 'Enter'], label: 'In a description field: insert a new line' },
   { keys: ['@'], label: 'In quick add: open date suggestions (Today, Tomorrow, Next week…)' },
   { keys: ['Esc'], label: 'Close quick add, a dialog, or the command panel' },
   { keys: ['↑', '↓'], label: 'Move through command panel results' },

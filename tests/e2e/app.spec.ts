@@ -612,6 +612,54 @@ test.describe('Tasks UI', () => {
     await expect(page.getByTestId('nav-tag-work/client/urgent')).toBeVisible();
   });
 
+  test('Enter confirms the primary action in task and confirmation pop-ups', async ({ page }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    await page.getByLabel('Task title').fill('Enter popup task');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+
+    // Edit title and multiline description, then press Enter in the description textarea.
+    await page.getByRole('button', { name: 'Enter popup task', exact: true }).click();
+    let dialog = page.getByRole('dialog', { name: 'Task details' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('Title', { exact: true }).fill('Enter saved task');
+    const description = dialog.getByLabel('Description');
+    await description.fill('Line one');
+    await description.press('Shift+Enter');
+    await description.pressSequentially('Line two');
+    await expect(description).toHaveValue('Line one\nLine two');
+    await description.press('Enter');
+
+    // Enter saved the changes and closed the popup.
+    await expect(dialog).toHaveCount(0);
+    const row = page.getByTestId('task-row').filter({ hasText: 'Enter saved task' });
+    await expect(row).toBeVisible();
+
+    await page.getByRole('button', { name: 'Enter saved task', exact: true }).click();
+    dialog = page.getByRole('dialog', { name: 'Task details' });
+    await expect(dialog.getByLabel('Description')).toHaveValue('Line one\nLine two');
+
+    // Enter in a single-line field also saves and closes.
+    await dialog.getByLabel('Title', { exact: true }).fill('Enter saved again');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Enter saved again', exact: true }),
+    ).toBeVisible();
+
+    // Confirmation popups focus and activate their affirmative action on Enter.
+    await page.getByRole('button', { name: 'More actions for "Enter saved again"' }).click();
+    await page.getByRole('menuitem', { name: 'Delete task' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Delete task?' });
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole('button', { name: 'Delete task' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(confirm).toHaveCount(0);
+    await expect(page.getByTestId('task-row')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Task deleted' })).toBeVisible();
+  });
+
   test('task deletion asks for confirmation and supports undo', async ({ page }) => {
     await openFresh(page);
     await page.keyboard.press('t');

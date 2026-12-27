@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 
 interface ConfirmDialogProps {
   title: string;
@@ -20,6 +20,15 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
+  /** Enter confirms the dialog's affirmative action from anywhere except explicit action buttons. */
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.defaultPrevented) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest('button, a')) return;
+    event.preventDefault();
+    onConfirm();
+  }
+
   return (
     <Dialog.Root
       open
@@ -29,7 +38,11 @@ export function ConfirmDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content className="dialog-content p-6" aria-describedby="confirm-description">
+        <Dialog.Content
+          className="dialog-content p-6"
+          aria-describedby="confirm-description"
+          onKeyDown={handleKeyDown}
+        >
           <Dialog.Title className="text-[17px] font-semibold tracking-[-0.01em] text-ink">
             {title}
           </Dialog.Title>
@@ -40,13 +53,14 @@ export function ConfirmDialog({
             {description}
           </Dialog.Description>
           <div className="mt-6 flex items-center justify-end gap-2">
-            <button type="button" className="btn btn-secondary" onClick={onClose} autoFocus>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
               {cancelLabel}
             </button>
             <button
               type="button"
               className={tone === 'danger' ? 'btn btn-danger' : 'btn btn-primary'}
               onClick={onConfirm}
+              autoFocus
             >
               {confirmLabel}
             </button>

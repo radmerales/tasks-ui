@@ -54,6 +54,7 @@ export function TaskDetail({
   const titleRef = useRef<HTMLInputElement>(null);
   const dueInputRef = useRef<HTMLInputElement>(null);
   const newSubtaskRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const parsedTags = useMemo(() => parseTagInput(tagInput), [tagInput]);
   const hasValidDueDate = isValidDateString(dueDate);
@@ -100,6 +101,21 @@ export function TaskDetail({
       event.preventDefault();
       handleAddSubtask();
     }
+  }
+
+  /**
+   * Enter confirms the pop-up's primary action (Save changes). The subtask composer
+   * handles Enter itself to add a subtask, and Shift+Enter still inserts a newline in
+   * the description textarea.
+   */
+  function handleDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.defaultPrevented) return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (target.closest('button, a')) return;
+    if (target instanceof HTMLTextAreaElement && event.shiftKey) return;
+    event.preventDefault();
+    formRef.current?.requestSubmit();
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -168,6 +184,7 @@ export function TaskDetail({
         <Dialog.Content
           className="dialog-content task-detail-dialog"
           aria-describedby="task-detail-description"
+          onKeyDown={handleDialogKeyDown}
         >
           <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line py-4 pr-4 pl-6">
             <Dialog.Title className="text-[17px] font-semibold tracking-[-0.01em] text-ink">
@@ -185,7 +202,12 @@ export function TaskDetail({
               : 'Edit the title, description, due date, tags, and subtasks for this task.'}
           </Dialog.Description>
 
-          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
+          <form
+            ref={formRef}
+            onSubmit={handleSubmit}
+            className="flex min-h-0 flex-1 flex-col"
+            noValidate
+          >
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
               {isSubtask && (
                 <div

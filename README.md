@@ -35,7 +35,8 @@ Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and
 | `@` in quick add | Show date suggestions: Today, Tomorrow, This weekend, Next week, Next month |
 | `↑` / `↓` | Cycle tag or date suggestions when open; otherwise move through command panel results |
 | `Tab` / `Shift+Tab` | Cycle forward/backward through open tag or date suggestions without leaving the quick add input |
-| `Enter` | Select the highlighted tag/date suggestion (without adding the task); otherwise add the task or subtask, or run the highlighted command |
+| `Enter` | Select the highlighted tag/date suggestion (without adding the task); otherwise add the task or subtask, confirm a popup's primary action (Save changes, Delete, Replace data), or run the highlighted command |
+| `Shift+Enter` in a description | Insert a new line without saving the popup |
 | `Ctrl/⌘+Enter` in quick add | Add the task and start adding subtasks inline in the task addition area without opening a pop-up |
 | `Ctrl/⌘+Enter` while adding subtasks inline | Add another direct subtask under the main task instead of nesting under the previous subtask |
 | `Space` | In tag suggestions, end suggestions and commit the typed hashtag as a pill plus a space; in date suggestions, accept the highlighted date |
