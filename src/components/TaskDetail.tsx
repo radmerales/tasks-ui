@@ -66,6 +66,7 @@ export function TaskDetail({
   const [tagError, setTagError] = useState<string | null>(null);
   const [subtaskError, setSubtaskError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const dueInputRef = useRef<HTMLInputElement>(null);
   const newSubtaskRef = useRef<HTMLInputElement>(null);
 
   const parsedTags = useMemo(() => parseTagInput(tagInput), [tagInput]);
@@ -279,21 +280,28 @@ export function TaskDetail({
                     <label htmlFor="detail-due" className="field-label">
                       Due date
                     </label>
-                    <div className="flex items-center gap-2">
+                    <div className="relative">
                       <input
+                        ref={dueInputRef}
                         id="detail-due"
                         type="date"
                         value={dueDate}
                         onChange={(event) => setDueDate(event.target.value)}
-                        className="text-field min-w-0 flex-1"
+                        className="text-field w-full pr-14"
                       />
                       {dueDate && (
                         <button
                           type="button"
-                          onClick={() => setDueDate('')}
-                          className="btn btn-ghost shrink-0 px-2.5 py-2 text-xs"
+                          onClick={() => {
+                            setDueDate('');
+                            dueInputRef.current?.focus();
+                          }}
+                          className="absolute top-1/2 right-9 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
+                          aria-label="Clear due date"
+                          title="Clear due date"
+                          data-testid="clear-due-date"
                         >
-                          Clear
+                          <X size={14} strokeWidth={2.2} aria-hidden="true" />
                         </button>
                       )}
                     </div>

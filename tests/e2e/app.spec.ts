@@ -411,7 +411,7 @@ test.describe('Tasks UI', () => {
     await expect(titleInput).toHaveValue('Buy groceries');
     await titleInput.fill('Buy weekly groceries');
     await dialog.getByLabel('Description').fill('Milk, eggs, spinach, and coffee.');
-    await dialog.getByLabel('Due date').fill('2027-06-15');
+    await dialog.getByLabel('Due date', { exact: true }).fill('2027-06-15');
 
     // Invalid tag errors block saving without closing the pop-up.
     await dialog.getByLabel('Tags').fill('work');
@@ -437,6 +437,32 @@ test.describe('Tasks UI', () => {
     expect(await calendarLink.getAttribute('rel')).toContain('noreferrer');
     // Calendar export (.ics) is not offered anywhere in task details.
     await expect(dialog.getByRole('button', { name: /Download \.ics/ })).toHaveCount(0);
+
+    // The only clear control is an X button positioned inside the due date field.
+    const dueInput = dialog.getByLabel('Due date', { exact: true });
+    const clearDue = dialog.getByRole('button', { name: 'Clear due date' });
+    await expect(dialog.getByRole('button', { name: 'Clear', exact: true })).toHaveCount(0);
+    await expect(clearDue).toBeVisible();
+    const dueBox = await dueInput.boundingBox();
+    const clearBox = await clearDue.boundingBox();
+    expect(dueBox).not.toBeNull();
+    expect(clearBox).not.toBeNull();
+    if (dueBox && clearBox) {
+      expect(clearBox.x).toBeGreaterThan(dueBox.x);
+      expect(clearBox.x + clearBox.width).toBeLessThanOrEqual(dueBox.x + dueBox.width);
+      expect(clearBox.y).toBeGreaterThanOrEqual(dueBox.y);
+      expect(clearBox.y + clearBox.height).toBeLessThanOrEqual(dueBox.y + dueBox.height);
+    }
+
+    await clearDue.click();
+    await expect(dueInput).toHaveValue('');
+    await expect(clearDue).toHaveCount(0);
+    await expect(dueInput).toBeFocused();
+    await expect(calendarLink).toHaveCount(0);
+
+    await dueInput.fill('2027-06-15');
+    await expect(clearDue).toBeVisible();
+    await expect(calendarLink).toBeVisible();
 
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await expect(dialog).toHaveCount(0);
