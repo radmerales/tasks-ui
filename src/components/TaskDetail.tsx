@@ -27,7 +27,7 @@ import { TagPill } from './TagPill';
 interface TaskDetailProps {
   task: Task;
   lists: TaskList[];
-  /** Which field receives focus when the sheet opens. */
+  /** Which field receives focus when the pop-up opens. */
   initialFocus?: 'title' | 'subtask';
   onClose: () => void;
   onRequestDelete: (task: Task) => void;
@@ -222,13 +222,16 @@ export function TaskDetail({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content className="sheet-content" aria-describedby="task-detail-description">
-          <div className="flex items-center justify-between border-b border-line px-2 py-2">
-            <Dialog.Title className="pl-3 text-[13px] font-semibold text-muted">
+        <Dialog.Content
+          className="dialog-content task-detail-dialog"
+          aria-describedby="task-detail-description"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line py-4 pr-4 pl-6">
+            <Dialog.Title className="text-[17px] font-semibold tracking-[-0.01em] text-ink">
               Task details
             </Dialog.Title>
             <Dialog.Close asChild>
-              <button type="button" className="icon-btn" aria-label="Close task details">
+              <button type="button" className="icon-btn -mr-1" aria-label="Close task details">
                 <X size={18} />
               </button>
             </Dialog.Close>
@@ -238,7 +241,7 @@ export function TaskDetail({
           </Dialog.Description>
 
           <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-            <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
               <div>
                 <label htmlFor="detail-title" className="field-label">
                   Title
@@ -548,7 +551,7 @@ export function TaskDetail({
               )}
             </div>
 
-            <div className="flex items-center justify-between gap-3 border-t border-line px-6 py-4">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-4">
               <button
                 type="button"
                 onClick={() => onRequestDelete(task)}

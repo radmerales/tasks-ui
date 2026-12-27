@@ -19,7 +19,7 @@ Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and
 - **Command panel with `/`** — search every action: add a task, jump to any view/list/tag, export backups or calendars, and view shortcuts. Full keyboard navigation with arrow keys, `Home`/`End`, `Enter`, and `Esc`.
 - **Todoist-inspired views** — Inbox, Today (with an Overdue section), Upcoming grouped by day, Completed, custom lists, and tag filters.
 - **Three task states** — click a task's status circle to cycle **To do → Doing → Done → To do**. To do is an empty circle, Doing is a half-filled circle, and Done is a filled circle with a check. Doing tasks stay in Inbox, Today, Upcoming, lists, and tags, count as open, and appear in calendar exports. The task menu offers the same next step explicitly (**Start task**, **Complete task**, **Mark as to do**).
-- **Task management** — create, edit, complete with undo, and delete with confirmation and undo. Task details include title, description, due date, list, tags, and subtasks.
+- **Task management** — create, edit, complete with undo, and delete with confirmation and undo. Clicking a task opens a centered **task details pop-up** (not a side panel) with title, description, due date, list, tags, subtasks, and calendar actions; the pop-up body scrolls while its header and footer stay in place.
 - **Subtasks** — break a task into smaller steps from Task details or the task menu's **Add subtask** action. Open steps appear nested under their parent with a progress count, and can be checked off directly from the list or from Task details. Moving a parent to Doing leaves its steps alone; moving it to Done checks off its remaining steps. Undo restores the exact previous status and checklist, and reopening a Done parent resets it to To do with the steps unchecked. Done parents keep subtask checkboxes disabled until reopened.
 - **Lists** — create, rename, and delete lists. Deleting a list moves its tasks to Inbox instead of deleting them.
 - **Tags with `#`** — normalized case-insensitively, validated, clickable from any task, and summarized in the sidebar.
@@ -93,7 +93,7 @@ See [SECURITY.md](SECURITY.md) for the full security model and limitations (incl
 ```text
 src/
   App.tsx                 app shell, shortcuts, dialogs, commands
-  components/             sidebar, quick add, command panel, task views, detail sheet
+  components/             sidebar, quick add, command panel, task views, detail pop-up
   lib/
     store.tsx             TaskProvider, mutations, IndexedDB persistence, tab sync
     storage.ts            IndexedDB + in-memory adapters

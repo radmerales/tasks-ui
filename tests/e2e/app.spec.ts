@@ -300,13 +300,26 @@ test.describe('Tasks UI', () => {
     const dialog = page.getByRole('dialog', { name: 'Task details' });
     await expect(dialog).toBeVisible();
 
+    // Task details opens as a centered pop-up, not a full-height side panel.
+    await page.waitForTimeout(250);
+    const box = await dialog.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box).not.toBeNull();
+    expect(viewport).not.toBeNull();
+    if (box && viewport) {
+      expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(4);
+      expect(box.x).toBeGreaterThan(40);
+      expect(box.y).toBeGreaterThan(10);
+      expect(box.y + box.height).toBeLessThan(viewport.height - 10);
+    }
+
     const titleInput = dialog.getByLabel('Title', { exact: true });
     await expect(titleInput).toHaveValue('Buy groceries');
     await titleInput.fill('Buy weekly groceries');
     await dialog.getByLabel('Description').fill('Milk, eggs, spinach, and coffee.');
     await dialog.getByLabel('Due date').fill('2027-06-15');
 
-    // Invalid tag errors block saving without closing the sheet.
+    // Invalid tag errors block saving without closing the pop-up.
     await dialog.getByLabel('Tags').fill('work');
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await expect(dialog.getByRole('alert')).toContainText('Tags must start with #');
@@ -403,8 +416,8 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: 'Temporary task', exact: true }).click();
-    const sheet = page.getByRole('dialog', { name: 'Task details' });
-    await sheet.getByRole('button', { name: 'Delete' }).click();
+    const detailsPopup = page.getByRole('dialog', { name: 'Task details' });
+    await detailsPopup.getByRole('button', { name: 'Delete' }).click();
     const confirm = page.getByRole('dialog', { name: 'Delete task?' });
     await expect(confirm).toContainText('Temporary task');
     await confirm.getByRole('button', { name: 'Delete task' }).click();
@@ -659,7 +672,7 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');
 
-    // Row overflow menu -> Add subtask opens the sheet with the composer focused.
+    // Row overflow menu -> Add subtask opens the pop-up with the composer focused.
     await page.getByRole('button', { name: 'More actions for "Launch checklist"' }).click();
     await page.getByRole('menuitem', { name: 'Add subtask' }).click();
     let dialog = page.getByRole('dialog', { name: 'Task details' });
