@@ -1,0 +1,138 @@
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY_MS = 86_400_000;
+
+interface DateParts {
+  year: number;
+  month: number;
+  day: number;
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+function parseDateParts(value: string): DateParts | null {
+  const match = DATE_RE.exec(value);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const probe = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return { year, month, day };
+}
+
+/** Returns a local calendar date in YYYY-MM-DD form. */
+export function formatLocalDate(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+export function todayString(now: Date = new Date()): string {
+  return formatLocalDate(now);
+}
+
+export function isValidDateString(value: unknown): value is string {
+  return typeof value === 'string' && parseDateParts(value) !== null;
+}
+
+/** Adds days using calendar arithmetic, independent of DST and timezone. */
+export function addDays(date: string, days: number): string {
+  const parts = parseDateParts(date);
+  if (!parts) throw new Error(`Invalid date: ${date}`);
+
+  const shifted = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + days));
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(
+    shifted.getUTCDate(),
+  )}`;
+}
+
+/** Number of calendar days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetween(from: string, to: string): number {
+  const a = parseDateParts(from);
+  const b = parseDateParts(to);
+  if (!a || !b) throw new Error('Invalid date comparison');
+
+  const fromUtc = Date.UTC(a.year, a.month - 1, a.day);
+  const toUtc = Date.UTC(b.year, b.month - 1, b.day);
+  return Math.round((toUtc - fromUtc) / DAY_MS);
+}
+
+function asUtcDate(value: string): Date {
+  const parts = parseDateParts(value);
+  if (!parts) throw new Error(`Invalid date: ${value}`);
+  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
+}
+
+export function formatShortDate(date: string, today: string): string {
+  const sameYear = parseDateParts(date)?.year === parseDateParts(today)?.year;
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
+  }).format(asUtcDate(date));
+}
+
+export function formatWeekdayDate(date: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(asUtcDate(date));
+}
+
+export function formatFullDate(date: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(asUtcDate(date));
+}
+
+export function formatHeaderDate(date: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(asUtcDate(date));
+}
+
+/** Human-friendly due label used on task rows. */
+export function formatDueLabel(date: string, today: string): string {
+  const diff = daysBetween(today, date);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff === -1) return 'Yesterday';
+  if (diff > 1 && diff <= 6) {
+    return new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      timeZone: 'UTC',
+    }).format(asUtcDate(date));
+  }
+  return formatShortDate(date, today);
+}
+
+/** Heading used when grouping upcoming tasks by day. */
+export function formatUpcomingHeading(date: string, today: string): string {
+  const diff = daysBetween(today, date);
+  if (diff === 1) return `Tomorrow · ${formatWeekdayDate(date)}`;
+  return formatWeekdayDate(date);
+}
+
+export function millisecondsUntilNextLocalMidnight(now: Date = new Date()): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1, 0);
+  return Math.max(1_000, next.getTime() - now.getTime());
+}

@@ -1,0 +1,144 @@
+# Tasks UI
+
+A minimal, local-first task manager with a Todoist-inspired interface. No account, no backend, no Google sign-in — just open the page and start planning.
+
+[![Test and deploy](https://github.com/radmerales/tasks-ui/actions/workflows/deploy.yml/badge.svg)](https://github.com/radmerales/tasks-ui/actions/workflows/deploy.yml)
+[![Live site](https://img.shields.io/badge/live-radmerales.github.io%2Ftasks--ui-c0392b)](https://radmerales.github.io/tasks-ui/)
+
+![Tasks UI showing the Today view with sample tasks](docs/screenshot.png)
+
+## Live app
+
+**https://radmerales.github.io/tasks-ui/**
+
+Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and there is no account to create or leak.
+
+## Features
+
+- **Quick add with `t`** — add a task in seconds. Type `#tags` inline (for example `Email Sam about launch #work #urgent`); tags become colored chips and are removed from the title. Set a list and due date from the same row, and press `Enter` repeatedly to add several tasks in a row.
+- **Command panel with `/`** — search every action: add a task, jump to any view/list/tag, export backups or calendars, and view shortcuts. Full keyboard navigation with arrow keys, `Home`/`End`, `Enter`, and `Esc`.
+- **Todoist-inspired views** — Inbox, Today (with an Overdue section), Upcoming grouped by day, Completed, custom lists, and tag filters.
+- **Task management** — create, edit, complete/reopen with undo, and delete with confirmation and undo. Task details include title, description, due date, list, and tags.
+- **Lists** — create, rename, and delete lists. Deleting a list moves its tasks to Inbox instead of deleting them.
+- **Tags with `#`** — normalized case-insensitively, validated, clickable from any task, and summarized in the sidebar.
+- **Calendar without an account** — add a dated task to Google Calendar with a prefilled all-day event link, download a single task as `.ics`, or export every open dated task as `.ics` for Google Calendar, Apple Calendar, or Outlook.
+- **Local backups** — export everything as versioned JSON and import it back with strict validation and a replacement preview.
+- **Local-first and responsive** — IndexedDB persistence, multi-tab sync via `BroadcastChannel`, a mobile drawer and quick-add controls, reduced-motion support, and WCAG A/AA automation checks.
+
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| `t` | Open quick add for the current view |
+| `/` | Open the command panel |
+| `Enter` | Add the task or run the highlighted command |
+| `↑` / `↓` | Move through command panel results |
+| `Home` / `End` | Jump to the first or last command result |
+| `Esc` | Close quick add, the command panel, a menu, or a dialog |
+
+Shortcuts are ignored while you are typing in a field or when another dialog is open. On touch devices, use the visible **+** and search buttons.
+
+### Quick add context
+
+Quick add pre-fills sensible defaults for the view you are in, and every chip can be changed before adding:
+
+| View | Default list | Default due date | Default tag |
+| --- | --- | --- | --- |
+| Inbox | Inbox | none | — |
+| Custom list | that list | none | — |
+| Today | Inbox | Today | — |
+| Upcoming | Inbox | Tomorrow | — |
+| Tag filter | Inbox | none | active tag |
+| Completed | Opens Inbox first | none | — |
+
+## Calendar integration
+
+Tasks UI deliberately has no OAuth or Google account connection. That means:
+
+- **Add to Google Calendar** opens `calendar.google.com` with an all-day event prefilled from the task title, due date, description, and tags. Google asks you to save it; Tasks UI never talks to Google's API.
+- **Download .ics** in task details exports one task. **Export calendar (.ics)** in the data menu exports all open tasks that have a due date. The generated calendar follows RFC 5545 (escaped text, 75-octet line folding, stable task UIDs, exclusive all-day end dates).
+- **One-way only.** Editing or deleting an event in your calendar does not change the task, and changing a task does not update an event you already added. Tasks without a due date and completed tasks are not included in the full export.
+- **No API event editing.** Google Calendar's API requires per-user OAuth to write events. Any anonymous "edit calendar" link would expose calendar control, so it is not supported.
+
+> Google Calendar is a trademark of Google LLC. Tasks UI is an independent project and is not affiliated with Google or Doist (Todoist).
+
+## Your data
+
+- Tasks, lists, and tags live in an IndexedDB database named `tasks-ui` in the current browser profile.
+- Multiple tabs stay in sync through a `BroadcastChannel` and the data stays available offline after the page has loaded.
+- Clearing site data, using private browsing, or browser storage eviction removes tasks. **Export a JSON backup regularly** from **Data & shortcuts** or the command panel.
+- Importing a backup replaces current data after showing how many tasks and lists will be replaced. Invalid JSON, wrong file shapes, oversized files (over 5 MB), duplicate IDs, and invalid fields are rejected without touching your data.
+- If IndexedDB is unavailable, the app keeps working in memory for the session and shows a warning banner so you can export a backup before leaving.
+
+### Privacy and security
+
+There is no backend, login, token, API key, analytics, external font, or third-party runtime request. All code and icons are bundled from this repository. A strict Content Security Policy (including `connect-src 'none'`) is injected into production HTML, external calendar links are generated from a fixed URL and opened with `noopener noreferrer`, and imported content is validated with strict schemas before it is rendered as plain text.
+
+See [SECURITY.md](SECURITY.md) for the full security model and limitations (including GitHub Pages header limitations).
+
+## Tech stack
+
+- React 19, TypeScript, Vite, Tailwind CSS v4
+- Radix UI primitives for accessible dialogs, menus, and popovers
+- IndexedDB via `idb`
+- Zod for import/storage validation
+- Vitest + Testing Library for unit and store tests
+- Playwright (with axe-core) for end-to-end, mobile, security, and accessibility tests
+- GitHub Actions → GitHub Pages
+
+### Project structure
+
+```text
+src/
+  App.tsx                 app shell, shortcuts, dialogs, commands
+  components/             sidebar, quick add, command panel, task views, detail sheet
+  lib/
+    store.tsx             TaskProvider, mutations, IndexedDB persistence, tab sync
+    storage.ts            IndexedDB + in-memory adapters
+    backup.ts             versioned JSON export/import schemas
+    calendar.ts           RFC 5545 .ics + Google Calendar template links
+    dates.ts              local date-only helpers (no timezone drift)
+    selectors.ts          view selectors, counts, sanitization
+    tags.ts               #tag parsing, normalization, summaries
+    router.ts             hash routing for GitHub Pages
+    sample-data.ts        optional starter tasks
+  test/setup.ts           Testing Library + jsdom setup
+tests/e2e/app.spec.ts     Playwright flows, security checks, axe scans
+.github/workflows/        CI + GitHub Pages deployment
+```
+
+## Local development
+
+Requires Node.js 22.13 or newer (built and tested with Node 24) and npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173/tasks-ui/** (the app is served from the `/tasks-ui/` base path to match GitHub Pages).
+
+| Script | Purpose |
+| --- | --- |
+| `npm run dev` | Start the Vite dev server with HMR |
+| `npm run build` | Type-check and build the production bundle into `dist/` |
+| `npm run preview` | Preview the production build at `http://localhost:4173/tasks-ui/` |
+| `npm run typecheck` | Run TypeScript checks |
+| `npm run test:run` | Run unit and store tests once |
+| `npm run test:e2e` | Run Playwright end-to-end tests (uses installed Google Chrome locally; in CI, Playwright Chromium) |
+
+To use a different repository name, build with a matching base path:
+
+```bash
+BASE_PATH=/your-repo-name/ npm run build
+```
+
+## Deployment
+
+Every push to `main` runs type checks, unit tests, end-to-end and accessibility tests, builds the app, and deploys `dist/` to GitHub Pages using the workflow in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). Pull requests run the same checks without deploying.
+
+The production build injects a CSP meta tag and serves from `/tasks-ui/`. Hash-based routing (`#/today`, `#/list/:id`, `#/tag/:name`) means no server rewrite rules are needed on GitHub Pages.
+
+## License
+
+[MIT](LICENSE)

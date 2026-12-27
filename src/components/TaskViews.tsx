@@ -1,0 +1,389 @@
+import {
+  CalendarDays,
+  CalendarRange,
+  CircleCheck,
+  Inbox,
+  List as ListIcon,
+  Plus,
+  Sparkles,
+  Tag as TagIcon,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
+import { cn } from '../lib/cn';
+import {
+  formatHeaderDate,
+  formatUpcomingHeading,
+  formatWeekdayDate,
+} from '../lib/dates';
+import {
+  getInboxList,
+  getTasksForView,
+  groupTasksByDate,
+  splitTodayTasks,
+} from '../lib/selectors';
+import type { AppData, Task, View } from '../types';
+import { EmptyState } from './EmptyState';
+import { Kbd } from './Kbd';
+import { TaskRow } from './TaskRow';
+
+interface ViewHeaderProps {
+  data: AppData;
+  view: View;
+  today: string;
+}
+
+interface ViewInfo {
+  title: string;
+  subtitle: string;
+  icon: ReactNode;
+}
+
+function pluralize(count: number, singular: string, plural = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+export function describeView(data: AppData, view: View, today: string): ViewInfo {
+  const tasks = getTasksForView(data, view, today);
+  const countLabel = pluralize(tasks.length, 'task');
+
+  switch (view.kind) {
+    case 'inbox':
+      return {
+        title: getInboxList(data.lists).name,
+        subtitle: tasks.length === 0 ? 'Nothing open' : `${countLabel} open`,
+        icon: <Inbox size={17} aria-hidden="true" />,
+      };
+    case 'today': {
+      const overdue = splitTodayTasks(tasks, today).overdue.length;
+      return {
+        title: 'Today',
+        subtitle:
+          tasks.length === 0
+            ? 'Nothing due'
+            : overdue > 0
+              ? `${countLabel} · ${overdue} overdue`
+              : countLabel,
+        icon: <CalendarDays size={17} aria-hidden="true" />,
+      };
+    }
+    case 'upcoming':
+      return {
+        title: 'Upcoming',
+        subtitle: tasks.length === 0 ? 'Nothing scheduled' : `${countLabel} scheduled`,
+        icon: <CalendarRange size={17} aria-hidden="true" />,
+      };
+    case 'completed':
+      return {
+        title: 'Completed',
+        subtitle: tasks.length === 0 ? 'No history yet' : `${tasks.length} completed`,
+        icon: <CircleCheck size={17} aria-hidden="true" />,
+      };
+    case 'list': {
+      const list = data.lists.find((entry) => entry.id === view.listId);
+      return {
+        title: list?.name ?? 'List',
+        subtitle: tasks.length === 0 ? 'Nothing open' : `${countLabel} open`,
+        icon: <ListIcon size={17} aria-hidden="true" />,
+      };
+    }
+    case 'tag':
+      return {
+        title: `#${view.tag}`,
+        subtitle: tasks.length === 0 ? 'No open tasks' : `${countLabel} tagged`,
+        icon: <TagIcon size={17} aria-hidden="true" />,
+      };
+  }
+}
+
+export function ViewHeader({ data, view, today }: ViewHeaderProps) {
+  const info = describeView(data, view, today);
+
+  return (
+    <header className="mb-5 flex items-end justify-between gap-4 md:mb-6">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2.5">
+          <span className="hidden text-muted sm:inline-flex" aria-hidden="true">
+            {info.icon}
+          </span>
+          <h1 className="truncate text-[25px] leading-tight font-bold tracking-[-0.025em] text-ink md:text-[28px]">
+            {info.title}
+          </h1>
+        </div>
+        <p className="mt-1 text-[13px] text-muted" data-testid="view-subtitle">
+          {info.subtitle}
+        </p>
+      </div>
+      <p className="hidden shrink-0 pb-1 text-[13px] font-medium text-faint sm:block">
+        {formatHeaderDate(today)}
+      </p>
+    </header>
+  );
+}
+
+interface AddTaskTriggerProps {
+  onClick: () => void;
+}
+
+export function AddTaskTrigger({ onClick }: AddTaskTriggerProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group -mx-2 mb-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-lg px-2 py-2.5 text-left text-[13.5px] font-medium text-muted transition-colors hover:bg-hover/70 hover:text-accent"
+      data-testid="add-task-trigger"
+    >
+      <span
+        aria-hidden="true"
+        className="flex h-[19px] w-[19px] items-center justify-center rounded-full text-accent transition-colors group-hover:bg-accent group-hover:text-white"
+      >
+        <Plus size={18} strokeWidth={2.2} />
+      </span>
+      <span>Add task</span>
+      <Kbd className="ml-auto">T</Kbd>
+    </button>
+  );
+}
+
+interface SectionHeaderProps {
+  label: string;
+  count: number;
+  tone?: 'default' | 'danger';
+}
+
+function SectionHeader({ label, count, tone = 'default' }: SectionHeaderProps) {
+  return (
+    <div className="flex items-baseline gap-2 px-2 pt-4 pb-1.5 first:pt-1">
+      <h2
+        className={cn(
+          'text-xs font-semibold tracking-[0.02em]',
+          tone === 'danger' ? 'text-danger' : 'text-muted',
+        )}
+      >
+        {label}
+      </h2>
+      <span className={cn('text-[11px] font-medium tabular-nums', tone === 'danger' ? 'text-danger' : 'text-faint')}>
+        {count}
+      </span>
+    </div>
+  );
+}
+
+interface TaskRowsProps {
+  tasks: Task[];
+  data: AppData;
+  today: string;
+  showList: boolean;
+  onOpenTask: (task: Task) => void;
+  onToggleTask: (task: Task) => void;
+  onRequestDeleteTask: (task: Task) => void;
+  onTagClick: (tag: string) => void;
+}
+
+function TaskRows({
+  tasks,
+  data,
+  today,
+  showList,
+  onOpenTask,
+  onToggleTask,
+  onRequestDeleteTask,
+  onTagClick,
+}: TaskRowsProps) {
+  return (
+    <div className="border-t border-line">
+      {tasks.map((task) => (
+        <TaskRow
+          key={task.id}
+          task={task}
+          lists={data.lists}
+          today={today}
+          showList={showList}
+          onOpen={onOpenTask}
+          onToggle={onToggleTask}
+          onRequestDelete={onRequestDeleteTask}
+          onTagClick={onTagClick}
+        />
+      ))}
+    </div>
+  );
+}
+
+interface TaskViewContentProps {
+  data: AppData;
+  view: View;
+  today: string;
+  onOpenTask: (task: Task) => void;
+  onToggleTask: (task: Task) => void;
+  onRequestDeleteTask: (task: Task) => void;
+  onTagClick: (tag: string) => void;
+  onOpenQuickAdd: () => void;
+  onLoadSamples: () => void;
+}
+
+export function TaskViewContent({
+  data,
+  view,
+  today,
+  onOpenTask,
+  onToggleTask,
+  onRequestDeleteTask,
+  onTagClick,
+  onOpenQuickAdd,
+  onLoadSamples,
+}: TaskViewContentProps) {
+  const tasks = getTasksForView(data, view, today);
+  const rowProps = {
+    data,
+    today,
+    onOpenTask,
+    onToggleTask,
+    onRequestDeleteTask,
+    onTagClick,
+  };
+
+  function AddButton() {
+    return (
+      <button type="button" className="btn btn-primary" onClick={onOpenQuickAdd}>
+        <Plus size={15} strokeWidth={2.5} aria-hidden="true" />
+        Add task
+      </button>
+    );
+  }
+
+  function SampleButton() {
+    return (
+      <button type="button" className="btn btn-secondary" onClick={onLoadSamples}>
+        <Sparkles size={15} className="text-accent" aria-hidden="true" />
+        Load sample tasks
+      </button>
+    );
+  }
+
+  if (tasks.length === 0) {
+    switch (view.kind) {
+      case 'inbox': {
+        const isBrandNew = data.tasks.length === 0;
+        return (
+          <EmptyState
+            icon={<Inbox size={27} strokeWidth={1.6} />}
+            title={isBrandNew ? 'A calmer way to get things done' : 'Inbox zero'}
+            description={
+              isBrandNew
+                ? 'Capture your first task, tag it with #, and plan your day. Everything stays in this browser.'
+                : 'Nothing is waiting in your inbox. Add a task when something comes up.'
+            }
+          >
+            {isBrandNew ? (
+              <>
+                <AddButton />
+                <SampleButton />
+              </>
+            ) : (
+              <AddButton />
+            )}
+          </EmptyState>
+        );
+      }
+      case 'today':
+        return (
+          <EmptyState
+            icon={<CalendarDays size={27} strokeWidth={1.6} />}
+            title="Nothing due today"
+            description="Tasks due today and any overdue tasks will show up here. Add one for today, or give a task a due date from its details."
+          >
+            <AddButton />
+          </EmptyState>
+        );
+      case 'upcoming':
+        return (
+          <EmptyState
+            icon={<CalendarRange size={27} strokeWidth={1.6} />}
+            title="No upcoming tasks"
+            description="Give a task a due date and it will show up here, grouped by day."
+          >
+            <AddButton />
+          </EmptyState>
+        );
+      case 'completed':
+        return (
+          <EmptyState
+            icon={<CircleCheck size={27} strokeWidth={1.6} />}
+            title="Nothing completed yet"
+            description="Check off a task and it will land here, ready to revisit or restore."
+          />
+        );
+      case 'list':
+        return (
+          <EmptyState
+            icon={<ListIcon size={27} strokeWidth={1.6} />}
+            title="This list is empty"
+            description="Add a task to start filling it up. You can always move it later from the task's details."
+          >
+            <AddButton />
+          </EmptyState>
+        );
+      case 'tag':
+        return (
+          <EmptyState
+            icon={<TagIcon size={27} strokeWidth={1.6} />}
+            title={`No open tasks tagged #${view.tag}`}
+            description="Add this tag to a task from its details, or create one now — it will be tagged automatically."
+          >
+            <AddButton />
+          </EmptyState>
+        );
+    }
+  }
+
+  switch (view.kind) {
+    case 'inbox':
+    case 'list':
+    case 'tag':
+      return <TaskRows {...rowProps} tasks={tasks} showList={view.kind === 'tag'} />;
+
+    case 'completed':
+      return <TaskRows {...rowProps} tasks={tasks} showList />;
+
+    case 'today': {
+      const { overdue, today: dueToday } = splitTodayTasks(tasks, today);
+      if (overdue.length === 0) {
+        return <TaskRows {...rowProps} tasks={dueToday} showList />;
+      }
+      return (
+        <>
+          <section aria-labelledby="overdue-heading">
+            <div id="overdue-heading">
+              <SectionHeader label="Overdue" count={overdue.length} tone="danger" />
+            </div>
+            <TaskRows {...rowProps} tasks={overdue} showList />
+          </section>
+          {dueToday.length > 0 && (
+            <section aria-labelledby="today-heading" className="mt-5">
+              <div id="today-heading">
+                <SectionHeader label="Today" count={dueToday.length} />
+              </div>
+              <TaskRows {...rowProps} tasks={dueToday} showList />
+            </section>
+          )}
+        </>
+      );
+    }
+
+    case 'upcoming': {
+      const groups = groupTasksByDate(tasks);
+      return (
+        <div className="space-y-5">
+          {groups.map((group) => (
+            <section key={group.date} aria-label={`Tasks due ${formatWeekdayDate(group.date)}`}>
+              <SectionHeader
+                label={formatUpcomingHeading(group.date, today)}
+                count={group.tasks.length}
+              />
+              <TaskRows {...rowProps} tasks={group.tasks} showList />
+            </section>
+          ))}
+        </div>
+      );
+    }
+  }
+}

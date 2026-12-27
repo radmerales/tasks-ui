@@ -1,0 +1,141 @@
+import { LIMITS } from './constants';
+import type { Task } from '../types';
+
+const TAG_NAME_RE = /^[\p{L}][\p{L}\p{N}_-]*$/u;
+
+export interface QuickAddParts {
+  title: string;
+  tags: string[];
+}
+
+export interface TagInputParts {
+  tags: string[];
+  invalid: string[];
+}
+
+export interface TagSummary {
+  name: string;
+  openCount: number;
+  totalCount: number;
+}
+
+/**
+ * Normalizes a tag name (without the leading #) to lowercase NFKC.
+ * Returns null when the name is not valid.
+ */
+export function normalizeTagName(raw: string): string | null {
+  const normalized = raw.normalize('NFKC').trim().toLowerCase();
+  if (
+    normalized.length === 0 ||
+    normalized.length > LIMITS.tagLength ||
+    !TAG_NAME_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+function uniqueTags(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const tag of tags) {
+    const normalized = normalizeTagName(tag);
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized);
+      result.push(normalized);
+    }
+  }
+  return result;
+}
+
+/**
+ * Splits quick-add text into a clean title and #tags.
+ * A tag is a whitespace-delimited token starting with # followed by a letter.
+ */
+export function parseQuickAdd(input: string): QuickAddParts {
+  const titleWords: string[] = [];
+  const tags: string[] = [];
+
+  for (const token of input.trim().split(/\s+/)) {
+    if (!token) continue;
+
+    if (token.startsWith('#') && token.length > 1) {
+      const normalized = normalizeTagName(token.slice(1));
+      if (normalized) {
+        tags.push(normalized);
+        continue;
+      }
+    }
+
+    titleWords.push(token);
+  }
+
+  return {
+    title: titleWords.join(' ').trim(),
+    tags: uniqueTags(tags),
+  };
+}
+
+/**
+ * Parses the dedicated tag field. Every token must be a #hashtag.
+ * Invalid tokens are reported so the UI can explain what went wrong.
+ */
+export function parseTagInput(input: string): TagInputParts {
+  const tags: string[] = [];
+  const invalid: string[] = [];
+  const seen = new Set<string>();
+
+  for (const token of input.split(/[\s,]+/)) {
+    if (!token) continue;
+
+    if (!token.startsWith('#') || token.length === 1) {
+      invalid.push(token);
+      continue;
+    }
+
+    const normalized = normalizeTagName(token.slice(1));
+    if (!normalized) {
+      invalid.push(token);
+      continue;
+    }
+
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      tags.push(normalized);
+    }
+  }
+
+  return { tags, invalid };
+}
+
+export function formatTags(tags: string[]): string {
+  return tags.map((tag) => `#${tag}`).join(' ');
+}
+
+/** Open tags first, sorted alphabetically, with open task counts. */
+export function summarizeTags(tasks: Task[]): TagSummary[] {
+  const counts = new Map<string, TagSummary>();
+
+  for (const task of tasks) {
+    for (const tag of uniqueTags(task.tags)) {
+      const entry = counts.get(tag) ?? { name: tag, openCount: 0, totalCount: 0 };
+      entry.totalCount += 1;
+      if (!task.completed) entry.openCount += 1;
+      counts.set(tag, entry);
+    }
+  }
+
+  return [...counts.values()]
+    .filter((entry) => entry.openCount > 0)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export const TAG_COLOR_COUNT = 8;
+
+export function tagColorIndex(tag: string): number {
+  let hash = 0;
+  for (let i = 0; i < tag.length; i += 1) {
+    hash = (hash * 31 + tag.charCodeAt(i)) >>> 0;
+  }
+  return hash % TAG_COLOR_COUNT;
+}

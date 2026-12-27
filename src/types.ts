@@ -1,0 +1,51 @@
+export const DATA_VERSION = 1 as const;
+export const INBOX_ID = 'inbox';
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  tags: string[];
+  /** Local calendar date in YYYY-MM-DD format, or null when unscheduled. */
+  dueDate: string | null;
+  listId: string;
+  completed: boolean;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Higher values sort first within a list. */
+  order: number;
+}
+
+export interface TaskList {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AppData {
+  version: typeof DATA_VERSION;
+  tasks: Task[];
+  lists: TaskList[];
+}
+
+export type View =
+  | { kind: 'inbox' }
+  | { kind: 'today' }
+  | { kind: 'upcoming' }
+  | { kind: 'completed' }
+  | { kind: 'list'; listId: string }
+  | { kind: 'tag'; tag: string };
+
+export interface TaskDraft {
+  title: string;
+  description?: string;
+  tags?: string[];
+  dueDate?: string | null;
+  listId?: string;
+}
+
+export type TaskPatch = Partial<
+  Pick<Task, 'title' | 'description' | 'tags' | 'dueDate' | 'listId'>
+>;

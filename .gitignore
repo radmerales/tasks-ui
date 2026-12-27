@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-ssr
+coverage
+.playwright
+test-results
+playwright-report
+blob-report
+*.local
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
