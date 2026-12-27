@@ -67,6 +67,8 @@ export type ListResult =
 export interface TaskContextValue {
   data: AppData;
   ready: boolean;
+  /** Resolves once every queued IndexedDB write has finished. */
+  flushPersistence(): Promise<void>;
   storageWarning: string | null;
   dismissedStorageWarning: boolean;
   dismissStorageWarning(): void;
@@ -526,11 +528,13 @@ export function TaskProvider({
   }, [mutate]);
 
   const dismissStorageWarning = useCallback(() => setDismissedStorageWarning(true), []);
+  const flushPersistence = useCallback(() => persistQueue.current, []);
 
   const value = useMemo<TaskContextValue>(
     () => ({
       data,
       ready,
+      flushPersistence,
       storageWarning,
       dismissedStorageWarning,
       dismissStorageWarning,
@@ -555,6 +559,7 @@ export function TaskProvider({
       deleteTask,
       dismissedStorageWarning,
       dismissStorageWarning,
+      flushPersistence,
       ready,
       renameList,
       replaceData,

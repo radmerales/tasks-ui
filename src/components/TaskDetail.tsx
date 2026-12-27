@@ -40,7 +40,7 @@ export function TaskDetail({
   onClose,
   onRequestDelete,
 }: TaskDetailProps) {
-  const { updateTask } = useTasks();
+  const { updateTask, flushPersistence } = useTasks();
   const { toast } = useToast();
 
   const [title, setTitle] = useState(task.title);
@@ -147,7 +147,7 @@ export function TaskDetail({
 
   const googleCalendarUrl = hasValidDueDate ? buildGoogleCalendarUrl(previewTask) : null;
 
-  function handleSubmit(event: FormEvent) {
+  async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const cleanTitle = title.trim();
     const tagResult = parseTagInput(tagInput);
@@ -200,6 +200,8 @@ export function TaskDetail({
       return;
     }
 
+    // Wait for IndexedDB so closing the pop-up or reloading right away never drops edits.
+    await flushPersistence();
     onClose();
   }
 
