@@ -125,7 +125,7 @@ Open **http://localhost:5173/tasks-ui/** (the app is served from the `/tasks-ui/
 | `npm run preview` | Preview the production build at `http://localhost:4173/tasks-ui/` |
 | `npm run typecheck` | Run TypeScript checks |
 | `npm run test:run` | Run unit and store tests once |
-| `npm run test:e2e` | Run Playwright end-to-end tests (uses installed Google Chrome locally; in CI, Playwright Chromium) |
+| `npm run test:e2e` | Run Playwright end-to-end tests in installed Google Chrome (also preinstalled on GitHub-hosted runners) |
 
 To use a different repository name, build with a matching base path:
 

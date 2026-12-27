@@ -41,13 +41,8 @@ jobs:
       - name: Production build
         run: npm run build
 
-      - name: Install test browser
-        run: npx playwright install --with-deps chromium
-
       - name: End-to-end and accessibility tests
         run: npm run test:e2e
-        env:
-          CI: true
 
       - name: Configure Pages
         if: github.event_name != 'pull_request'

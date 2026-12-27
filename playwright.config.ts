@@ -17,10 +17,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chrome',
-      // Locally use the installed Google Chrome; CI downloads Playwright's Chromium.
+      // Uses the installed Google Chrome locally and on GitHub-hosted runners.
       use: {
         ...devices['Desktop Chrome'],
-        ...(process.env.CI ? {} : { channel: 'chrome' }),
+        channel: 'chrome',
       },
     },
   ],
