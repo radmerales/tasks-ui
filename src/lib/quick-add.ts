@@ -155,6 +155,7 @@ export function collectTagSuggestions(tasks: Task[]): TagSuggestion[] {
   const counts = new Map<string, TagSuggestion>();
 
   for (const task of tasks) {
+    if (task.parentId !== null) continue;
     const seen = new Set<string>();
     for (const rawTag of task.tags) {
       const tag = normalizeTagName(rawTag);

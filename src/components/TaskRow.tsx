@@ -16,53 +16,138 @@ import {
 import { buildGoogleCalendarUrl } from '../lib/calendar';
 import { cn } from '../lib/cn';
 import { formatDueLabel } from '../lib/dates';
+import { getOpenSubtasks, getSubtaskProgress } from '../lib/hierarchy';
 import { getListName } from '../lib/selectors';
-import { getSubtaskProgress } from '../lib/subtasks';
-import {
-  statusActionLabel,
-  statusLabel,
-  statusMenuLabel,
-} from '../lib/task-status';
-import type { Subtask, Task, TaskList } from '../types';
+import { statusMenuLabel } from '../lib/task-status';
+import type { Task, TaskList } from '../types';
 import { TagPill } from './TagPill';
+import { TaskStatusButton } from './TaskStatusButton';
 
 interface TaskRowProps {
   task: Task;
+  allTasks: Task[];
   lists: TaskList[];
   today: string;
   showList: boolean;
   onOpen: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
   onToggle: (task: Task) => void;
-  onToggleSubtask: (task: Task, subtask: Subtask) => void;
   onRequestDelete: (task: Task) => void;
   onTagClick: (tag: string) => void;
 }
 
 const MAX_VISIBLE_TAGS = 3;
 
+interface SubtaskItemProps {
+  task: Task;
+  allTasks: Task[];
+  onOpen: (task: Task) => void;
+  onToggle: (task: Task) => void;
+}
+
+/** One nested task element; recurses into its own open subtasks. */
+function SubtaskItem({ task, allTasks, onOpen, onToggle }: SubtaskItemProps) {
+  const nestedProgress = getSubtaskProgress(allTasks, task.id);
+  const children = getOpenSubtasks(allTasks, task.id);
+  const hasDescription = task.description.trim().length > 0;
+
+  return (
+    <li
+      data-testid="subtask-row"
+      data-task-id={task.id}
+      data-status={task.status}
+    >
+      <div className="flex items-start gap-2.5">
+        <TaskStatusButton
+          small
+          status={task.status}
+          taskTitle={task.title}
+          onToggle={() => onToggle(task)}
+          testId="subtask-status"
+          className="mt-[1px]"
+        />
+        <div
+          className="min-w-0 flex-1 cursor-pointer"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpen(task);
+          }}
+        >
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(task);
+            }}
+            className="block w-full truncate text-left text-[13px] leading-[19px] font-normal text-ink outline-none"
+            data-testid="subtask-title"
+          >
+            {task.title}
+          </button>
+          {(hasDescription || nestedProgress.total > 0) && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs leading-4">
+              {hasDescription && (
+                <span className="inline-flex items-center text-faint" title="Has a description">
+                  <AlignLeft size={12} aria-hidden="true" />
+                  <span className="sr-only">Has a description</span>
+                </span>
+              )}
+              {nestedProgress.total > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 font-medium text-muted"
+                  title={`${nestedProgress.completed} of ${nestedProgress.total} subtasks completed`}
+                  data-testid="nested-subtask-progress"
+                >
+                  <ListTree size={12} aria-hidden="true" />
+                  {nestedProgress.completed}/{nestedProgress.total}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {children.length > 0 && (
+        <ul
+          className="mt-1.5 space-y-1.5 border-l-2 border-line pl-3"
+          aria-label={`Open subtasks for ${task.title}`}
+        >
+          {children.map((child) => (
+            <SubtaskItem
+              key={child.id}
+              task={child}
+              allTasks={allTasks}
+              onOpen={onOpen}
+              onToggle={onToggle}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export function TaskRow({
   task,
+  allTasks,
   lists,
   today,
   showList,
   onOpen,
   onAddSubtask,
   onToggle,
-  onToggleSubtask,
   onRequestDelete,
   onTagClick,
 }: TaskRowProps) {
   const isDone = task.status === 'done';
-  const isDoing = task.status === 'doing';
   const overdue = !isDone && task.dueDate !== null && task.dueDate < today;
   const dueToday = !isDone && task.dueDate === today;
   const upcoming = !isDone && task.dueDate !== null && task.dueDate > today;
 
   const visibleTags = task.tags.slice(0, MAX_VISIBLE_TAGS);
   const hiddenTagCount = task.tags.length - visibleTags.length;
-  const subtaskProgress = getSubtaskProgress(task.subtasks ?? []);
-  const openSubtasks = isDone ? [] : subtaskProgress.open;
+  const subtaskProgress = getSubtaskProgress(allTasks, task.id);
+  const openSubtasks = isDone ? [] : getOpenSubtasks(allTasks, task.id);
   const hasMeta =
     showList ||
     task.dueDate !== null ||
@@ -84,42 +169,13 @@ export function TaskRow({
       data-status={task.status}
       data-completed={isDone ? 'true' : 'false'}
     >
-      <button
-        type="button"
-        aria-label={`Mark "${task.title}" as ${statusActionLabel(task.status)}`}
-        title={`${statusLabel(task.status)} — click to mark as ${statusActionLabel(task.status)}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onToggle(task);
-        }}
-        data-testid="task-status"
-        data-status={task.status}
-        className={cn(
-          'mt-0.5 flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-all',
-          isDone
-            ? 'border-accent bg-accent text-white'
-            : isDoing
-              ? 'border-accent bg-canvas text-accent hover:bg-accent-soft'
-              : 'border-[#bbb6b2] bg-canvas text-accent hover:border-accent hover:bg-accent-soft',
-        )}
-      >
-        {isDone ? (
-          <Check size={12} strokeWidth={3} aria-hidden="true" />
-        ) : isDoing ? (
-          <span
-            aria-hidden="true"
-            data-testid="status-doing-fill"
-            className="status-doing-fill block h-[11px] w-[11px] rounded-full"
-          />
-        ) : (
-          <Check
-            size={12}
-            strokeWidth={3}
-            aria-hidden="true"
-            className="opacity-0 transition-opacity group-hover/row:opacity-100"
-          />
-        )}
-      </button>
+      <TaskStatusButton
+        status={task.status}
+        taskTitle={task.title}
+        onToggle={() => onToggle(task)}
+        testId="task-status"
+        className="mt-0.5"
+      />
 
       <div
         className="min-w-0 flex-1 cursor-pointer"
@@ -221,30 +277,13 @@ export function TaskRow({
             aria-label={`Open subtasks for ${task.title}`}
           >
             {openSubtasks.map((subtask) => (
-              <li key={subtask.id} className="flex items-start gap-2.5" data-testid="subtask-row">
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={false}
-                  aria-label={`Complete subtask "${subtask.title}"`}
-                  data-testid="subtask-checkbox"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onToggleSubtask(task, subtask);
-                  }}
-                  className="group/sub mt-[2px] flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[#bbb6b2] bg-canvas text-accent transition-colors hover:border-accent hover:bg-accent-soft"
-                >
-                  <Check
-                    size={10}
-                    strokeWidth={3}
-                    aria-hidden="true"
-                    className="opacity-0 transition-opacity group-hover/sub:opacity-100"
-                  />
-                </button>
-                <span className="min-w-0 flex-1 text-[13px] leading-[19px] text-ink">
-                  {subtask.title}
-                </span>
-              </li>
+              <SubtaskItem
+                key={subtask.id}
+                task={subtask}
+                allTasks={allTasks}
+                onOpen={onOpen}
+                onToggle={onToggle}
+              />
             ))}
           </ul>
         )}

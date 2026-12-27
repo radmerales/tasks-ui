@@ -41,13 +41,14 @@ import { createBackup, parseBackupFile } from './lib/backup';
 import { LIMITS } from './lib/constants';
 import { downloadFile } from './lib/download';
 import { parseHash, viewToHash } from './lib/router';
+import { getSubtreeTasks } from './lib/hierarchy';
 import { getListName, taskMatchesView } from './lib/selectors';
 import { useTasks } from './lib/store';
 import { summarizeTags } from './lib/tags';
 import { isTaskOpen, nextTaskStatus } from './lib/task-status';
 import { useToast } from './lib/toast';
 import { useToday } from './lib/useToday';
-import type { AppData, Subtask, Task, TaskList, View } from './types';
+import type { AppData, Task, TaskList, View } from './types';
 
 const HIDDEN_SIDEBAR_CLASS = 'hidden md:block';
 
@@ -62,6 +63,12 @@ function pluralize(count: number, singular: string): string {
   return `${count} ${count === 1 ? singular : `${singular}s`}`;
 }
 
+function backupScopeLabel(tasks: Task[], listCount: number): string {
+  const subtasks = tasks.filter((task) => task.parentId !== null).length;
+  const rootTasks = tasks.length - subtasks;
+  return `${pluralize(rootTasks, 'task')}${subtasks > 0 ? `, ${pluralize(subtasks, 'subtask')}` : ''}, ${pluralize(listCount, 'list')}`;
+}
+
 export default function App() {
   const {
     data,
@@ -70,10 +77,9 @@ export default function App() {
     dismissedStorageWarning,
     dismissStorageWarning,
     setTaskStatus,
-    restoreTaskStatus,
-    setSubtaskCompleted,
+    restoreTaskStatuses,
     deleteTask,
-    restoreTask,
+    restoreTasks,
     addList,
     renameList,
     deleteList,
@@ -199,45 +205,32 @@ export default function App() {
 
   const handleToggleTask = useCallback(
     (task: Task) => {
-      const snapshot = task;
+      // Snapshot the whole affected subtree so Undo restores exact statuses at every level.
+      const snapshot = getSubtreeTasks(data.tasks, task.id);
       const nextStatus = nextTaskStatus(task.status);
       const updated = setTaskStatus(task.id, nextStatus);
 
       if (nextStatus === 'done' && updated) {
-        toast({
-          message:
-            snapshot.subtasks.length > 0
-              ? 'Task completed with its subtasks'
-              : 'Task completed',
-          action: {
-            label: 'Undo',
-            onClick: () => {
-              // Restore the exact previous status and checklist state.
-              restoreTaskStatus(snapshot);
-            },
-          },
-        });
-      }
-    },
-    [restoreTaskStatus, setTaskStatus, toast],
-  );
+        const isSubtask = task.parentId !== null;
+        const hasSubtasks = snapshot.length > 1;
+        const message = hasSubtasks
+          ? `${isSubtask ? 'Subtask' : 'Task'} completed with its subtasks`
+          : isSubtask
+            ? 'Subtask completed'
+            : 'Task completed';
 
-  const handleToggleSubtask = useCallback(
-    (task: Task, subtask: Subtask) => {
-      const updated = setSubtaskCompleted(task.id, subtask.id, true);
-      if (updated) {
         toast({
-          message: 'Subtask completed',
+          message,
           action: {
             label: 'Undo',
             onClick: () => {
-              setSubtaskCompleted(task.id, subtask.id, false);
+              restoreTaskStatuses(snapshot);
             },
           },
         });
       }
     },
-    [setSubtaskCompleted, toast],
+    [data.tasks, restoreTaskStatuses, setTaskStatus, toast],
   );
 
   const handleRequestDeleteTask = useCallback((task: Task) => {
@@ -247,20 +240,21 @@ export default function App() {
 
   const handleConfirmDeleteTask = useCallback(() => {
     if (!deleteTaskTarget) return;
-    const removed = deleteTask(deleteTaskTarget.id);
+    const target = deleteTaskTarget;
     setDeleteTaskTarget(null);
-    if (removed) {
+    const removed = deleteTask(target.id);
+    if (removed && removed.length > 0) {
       toast({
-        message: 'Task deleted',
+        message: target.parentId !== null ? 'Subtask deleted' : 'Task deleted',
         action: {
           label: 'Undo',
           onClick: () => {
-            restoreTask(removed);
+            restoreTasks(removed);
           },
         },
       });
     }
-  }, [deleteTask, deleteTaskTarget, restoreTask, toast]);
+  }, [deleteTask, deleteTaskTarget, restoreTasks, toast]);
 
   const handleTagClick = useCallback(
     (tag: string) => navigate({ kind: 'tag', tag }),
@@ -278,7 +272,9 @@ export default function App() {
   }, [data, toast, today]);
 
   const handleExportIcs = useCallback(() => {
-    const datedOpenTasks = data.tasks.filter((task) => isTaskOpen(task) && task.dueDate);
+    const datedOpenTasks = data.tasks.filter(
+      (task) => task.parentId === null && isTaskOpen(task) && task.dueDate,
+    );
     if (datedOpenTasks.length === 0) {
       toast({ message: 'Add a due date to a task before exporting a calendar.' });
       return;
@@ -323,13 +319,17 @@ export default function App() {
 
   const handleConfirmImport = useCallback(() => {
     if (!pendingImport) return;
-    const taskCount = pendingImport.tasks.length;
-    replaceData(pendingImport);
+    const restored = pendingImport;
+    replaceData(restored);
     setPendingImport(null);
     setDetailTaskId(null);
     setQuickAddOpen(false);
     navigate({ kind: 'inbox' });
-    toast({ message: `Backup restored with ${pluralize(taskCount, 'task')}` });
+    const subtaskCount = restored.tasks.filter((task) => task.parentId !== null).length;
+    const rootCount = restored.tasks.length - subtaskCount;
+    toast({
+      message: `Backup restored with ${pluralize(rootCount, 'task')}${subtaskCount > 0 ? ` and ${pluralize(subtaskCount, 'subtask')}` : ''}`,
+    });
   }, [navigate, pendingImport, replaceData, toast]);
 
   const handleListDialogSubmit = useCallback(
@@ -512,7 +512,12 @@ export default function App() {
 
   const listDialogInitialName = listDialog?.mode === 'edit' ? listDialog.list.name : '';
   const deleteListTaskCount = deleteListTarget
-    ? data.tasks.filter((task) => task.listId === deleteListTarget.id).length
+    ? data.tasks.filter(
+        (task) => task.parentId === null && task.listId === deleteListTarget.id,
+      ).length
+    : 0;
+  const deleteTaskDescendantCount = deleteTaskTarget
+    ? Math.max(0, getSubtreeTasks(data.tasks, deleteTaskTarget.id).length - 1)
     : 0;
 
   const sidebarAction = (action: () => void) => () => {
@@ -637,7 +642,6 @@ export default function App() {
               onOpenTask={handleOpenTask}
               onAddSubtask={handleAddSubtask}
               onToggleTask={handleToggleTask}
-              onToggleSubtask={handleToggleSubtask}
               onRequestDeleteTask={handleRequestDeleteTask}
               onTagClick={handleTagClick}
               onOpenQuickAdd={openQuickAdd}
@@ -666,10 +670,14 @@ export default function App() {
 
       {detailTask && (
         <TaskDetail
+          key={detailTask.id}
           task={detailTask}
+          tasks={data.tasks}
           lists={data.lists}
           initialFocus={detailFocus}
           onClose={() => setDetailTaskId(null)}
+          onOpenTask={handleOpenTask}
+          onToggleTask={handleToggleTask}
           onRequestDelete={handleRequestDeleteTask}
         />
       )}
@@ -687,17 +695,17 @@ export default function App() {
 
       {deleteTaskTarget && (
         <ConfirmDialog
-          title="Delete task?"
+          title={deleteTaskTarget.parentId !== null ? 'Delete subtask?' : 'Delete task?'}
           description={
             <>
               <span className="font-medium text-ink">“{deleteTaskTarget.title}”</span> will be
               removed from this browser
-              {deleteTaskTarget.subtasks.length > 0 &&
-                `, along with its ${pluralize(deleteTaskTarget.subtasks.length, 'subtask')}`}
+              {deleteTaskDescendantCount > 0 &&
+                `, along with its ${pluralize(deleteTaskDescendantCount, 'subtask')}`}
               . You can undo right after.
             </>
           }
-          confirmLabel="Delete task"
+          confirmLabel={deleteTaskTarget.parentId !== null ? 'Delete subtask' : 'Delete task'}
           onConfirm={handleConfirmDeleteTask}
           onClose={() => setDeleteTaskTarget(null)}
         />
@@ -722,12 +730,15 @@ export default function App() {
           title="Replace your current data?"
           description={
             <>
-              Importing this backup replaces your current{' '}
-              <span className="font-medium text-ink">{pluralize(data.tasks.length, 'task')}</span>{' '}
-              and <span className="font-medium text-ink">{pluralize(data.lists.length, 'list')}</span>{' '}
-              with <span className="font-medium text-ink">{pluralize(pendingImport.tasks.length, 'task')}</span>{' '}
-              and <span className="font-medium text-ink">{pluralize(pendingImport.lists.length, 'list')}</span>{' '}
-              from the file. Export a backup first if you want to keep the current data.
+              Importing this backup replaces your current data (
+              <span className="font-medium text-ink">
+                {backupScopeLabel(data.tasks, data.lists.length)}
+              </span>
+              ) with the backup (
+              <span className="font-medium text-ink">
+                {backupScopeLabel(pendingImport.tasks, pendingImport.lists.length)}
+              </span>
+              ). Export a backup first if you want to keep the current data.
             </>
           }
           confirmLabel="Replace data"

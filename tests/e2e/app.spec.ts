@@ -542,8 +542,9 @@ test.describe('Tasks UI', () => {
     const backupPath = await backupDownload.path();
     const backup = JSON.parse(await readFile(backupPath, 'utf8'));
     expect(backup.app).toBe('tasks-ui');
-    expect(backup.version).toBe(1);
-    expect(backup.data.tasks.length).toBe(9);
+    expect(backup.version).toBe(2);
+    expect(backup.data.version).toBe(2);
+    expect(backup.data.tasks).toHaveLength(15);
     expect(backup.data.lists.map((list: { name: string }) => list.name)).toEqual([
       'Inbox',
       'Work',
@@ -552,14 +553,23 @@ test.describe('Tasks UI', () => {
     const reviewTask = backup.data.tasks.find(
       (task: { id: string }) => task.id === 'sample-review-brief',
     );
-    expect(reviewTask.subtasks).toHaveLength(2);
-    expect(reviewTask.subtasks[0]).toMatchObject({
+    expect(reviewTask).toMatchObject({ parentId: null, title: 'Review project brief' });
+    expect(reviewTask).not.toHaveProperty('subtasks');
+    const reviewSubtasks = backup.data.tasks.filter(
+      (task: { parentId: string | null }) => task.parentId === 'sample-review-brief',
+    );
+    expect(reviewSubtasks).toHaveLength(2);
+    expect(reviewSubtasks[0]).toMatchObject({
+      id: 'sample-step-read-summary',
       title: 'Read the executive summary',
-      completed: true,
+      status: 'done',
+      parentId: 'sample-review-brief',
     });
-    expect(reviewTask.subtasks[1]).toMatchObject({
+    expect(reviewSubtasks[1]).toMatchObject({
+      id: 'sample-step-leave-comments',
       title: 'Leave comments on the timeline',
-      completed: false,
+      status: 'todo',
+      parentId: 'sample-review-brief',
     });
 
     // Export calendar (.ics) for all open dated tasks.
@@ -596,12 +606,12 @@ test.describe('Tasks UI', () => {
       tags: ['imported'],
       dueDate: null,
       listId: 'inbox',
+      parentId: null,
       status: 'todo',
       completedAt: null,
       createdAt: '2026-12-27T10:00:00.000Z',
       updatedAt: '2026-12-27T10:00:00.000Z',
       order: 100,
-      subtasks: [],
     });
 
     const validFile = page.waitForEvent('filechooser');
@@ -614,8 +624,8 @@ test.describe('Tasks UI', () => {
     });
 
     const confirm = page.getByRole('dialog', { name: 'Replace your current data?' });
-    await expect(confirm).toContainText('9 tasks');
-    await expect(confirm).toContainText('10 tasks');
+    await expect(confirm).toContainText('9 tasks, 6 subtasks, 3 lists');
+    await expect(confirm).toContainText('10 tasks, 6 subtasks, 3 lists');
     await confirm.getByRole('button', { name: 'Replace data' }).click();
     await expect(confirm).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
@@ -686,73 +696,97 @@ test.describe('Tasks UI', () => {
     await expect(page.getByTestId('nav-list-list-work')).toHaveAttribute('aria-current', 'page');
   });
 
-  test('subtasks: check off from a row, edit in task details, and persist', async ({ page }) => {
+  test('subtasks are task elements: cycle from the row, edit their own pop-up, add nested subtasks, and persist', async ({
+    page,
+  }) => {
     await openFresh(page);
     await loadSamples(page);
 
     const reviewRow = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });
+    const leafRow = () =>
+      reviewRow.getByTestId('subtask-row').filter({ hasText: 'Leave comments on the timeline' });
+
     await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/2');
     await expect(reviewRow.getByTestId('subtask-row')).toHaveCount(1);
-    await expect(reviewRow.getByTestId('subtask-row')).toContainText(
+    await expect(leafRow().getByTestId('subtask-status')).toHaveAttribute('data-status', 'todo');
+
+    // todo -> doing stays nested; doing -> done removes it from the open list and completes it.
+    await leafRow().getByTestId('subtask-status').click();
+    await expect(leafRow().getByTestId('subtask-status')).toHaveAttribute('data-status', 'doing');
+    await expect(leafRow().getByTestId('status-doing-fill')).toBeVisible();
+    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/2');
+
+    await leafRow().getByTestId('subtask-status').click();
+    await expect(reviewRow.getByTestId('subtask-row')).toHaveCount(0);
+    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('2/2');
+    await expect(page.getByRole('status').filter({ hasText: 'Subtask completed' })).toBeVisible();
+
+    // Undo restores the previous doing state (not todo).
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(leafRow()).toBeVisible();
+    await expect(leafRow().getByTestId('subtask-status')).toHaveAttribute('data-status', 'doing');
+    await expect(leafRow().getByTestId('status-doing-fill')).toBeVisible();
+    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/2');
+
+    // Clicking the subtask opens its own Subtask details pop-up, not the parent's.
+    await leafRow().getByTestId('subtask-title').click();
+    let dialog = page.getByRole('dialog', { name: 'Subtask details' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('subtask-parent-context')).toContainText(
+      'Subtask of Review project brief',
+    );
+    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(
       'Leave comments on the timeline',
     );
+    // Root-only fields are not shown on a subtask editor.
+    await expect(dialog.getByLabel('Due date', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByLabel('List', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByLabel('Tags', { exact: true })).toHaveCount(0);
 
-    // Complete the open step directly under the task; undo restores it.
-    await reviewRow.getByTestId('subtask-checkbox').click();
-    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('2/2');
-    await expect(reviewRow.getByTestId('subtask-row')).toHaveCount(0);
-    await expect(page.getByRole('status').filter({ hasText: 'Subtask completed' })).toBeVisible();
-    await page.getByRole('button', { name: 'Undo' }).click();
-    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/2');
-    await expect(reviewRow.getByTestId('subtask-row')).toHaveCount(1);
+    await dialog.getByLabel('Title', { exact: true }).fill('Leave comments on the plan');
+    await dialog.getByLabel('Description').fill('Focus on milestone dates.');
+    await dialog.getByLabel('Add a subtask').fill('Verify milestone dates');
+    await expect(dialog.getByLabel('Add a subtask')).toBeFocused();
+    await dialog.getByLabel('Add a subtask').press('Enter');
+    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(1);
+    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('0/1 done');
+    await expect(dialog.getByTestId('detail-subtask-row')).toContainText('Verify milestone dates');
 
-    // Task details: add, validate, rename, toggle, and delete subtasks in a draft.
-    await page.getByRole('button', { name: 'Review project brief', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Task details' });
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('1/2 done');
-    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(2);
-
-    const newSubtask = dialog.getByLabel('Add a subtask');
-    await newSubtask.focus();
-    await page.keyboard.press('Enter');
-    await expect(dialog.getByRole('alert')).toHaveText('Give the subtask a title first.');
-
-    await newSubtask.fill('Send summary to team');
-    await page.keyboard.press('Enter');
-    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(3);
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('1/3 done');
-    await expect(newSubtask).toHaveValue('');
-    await expect(newSubtask).toBeFocused();
-
-    // Rename a step and check off the new one.
-    await dialog.getByLabel('Subtask title 2').fill('Leave comments on the plan');
-    await dialog.getByRole('checkbox', { name: 'Complete subtask "Send summary to team"' }).click();
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('2/3 done');
-
-    // Delete the newly added step before saving.
-    await dialog.getByRole('button', { name: 'Delete subtask "Send summary to team"' }).click();
-    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(2);
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('1/2 done');
-
-    // Empty subtask titles block saving.
-    await dialog.getByLabel('Subtask title 1').fill('   ');
-    await dialog.getByRole('button', { name: 'Save changes' }).click();
-    await expect(dialog.getByRole('alert')).toContainText("Subtask titles can't be empty");
-    await expect(dialog).toBeVisible();
-
-    await dialog.getByLabel('Subtask title 1').fill('Read the executive summary');
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await expect(dialog).toHaveCount(0);
 
-    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/2');
-    await expect(reviewRow.getByTestId('subtask-row')).toContainText('Leave comments on the plan');
+    // The parent now counts all three descendants and shows the nested task element.
+    const renamedLeaf = () =>
+      reviewRow.getByTestId('subtask-row').filter({ hasText: 'Leave comments on the plan' });
+    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/3');
+    await expect(renamedLeaf()).toBeVisible();
+    await expect(renamedLeaf().getByTestId('nested-subtask-progress')).toHaveText('0/1');
+    await expect(
+      renamedLeaf().getByTestId('subtask-row').filter({ hasText: 'Verify milestone dates' }),
+    ).toBeVisible();
     await expect(reviewRow).not.toContainText('Leave comments on the timeline');
+    await expect(page.getByTestId('sidebar')).toContainText('Inbox');
 
-    // Changes persist in IndexedDB after reload.
+    // Rename, description, nested subtask, and doing state all persist after reload.
     await page.reload();
     const reloadedRow = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });
-    await expect(reloadedRow.getByTestId('subtask-progress')).toHaveText('1/2');
-    await expect(reloadedRow.getByTestId('subtask-row')).toContainText('Leave comments on the plan');
+    await expect(reloadedRow.getByTestId('subtask-progress')).toHaveText('1/3');
+    const reloadedLeaf = reloadedRow
+      .getByTestId('subtask-row')
+      .filter({ hasText: 'Leave comments on the plan' });
+    await expect(reloadedLeaf.getByTestId('subtask-status').first()).toHaveAttribute(
+      'data-status',
+      'doing',
+    );
+    await expect(
+      reloadedLeaf.getByTestId('subtask-row').filter({ hasText: 'Verify milestone dates' }),
+    ).toBeVisible();
+
+    await reloadedLeaf.getByTestId('subtask-title').first().click();
+    dialog = page.getByRole('dialog', { name: 'Subtask details' });
+    await expect(dialog.getByLabel('Description')).toHaveValue('Focus on milestone dates.');
+    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(1);
+    await dialog.getByRole('button', { name: 'Close task details' }).click();
   });
 
   test('subtasks: add from the row menu, cascade with the parent, and undo restores exact state', async ({
@@ -770,12 +804,20 @@ test.describe('Tasks UI', () => {
     let dialog = page.getByRole('dialog', { name: 'Task details' });
     const composer = dialog.getByLabel('Add a subtask');
     await expect(composer).toBeFocused();
+    await composer.press('Enter');
+    await expect(dialog.getByRole('alert')).toHaveText('Give the subtask a title first.');
+
     await composer.fill('Draft announcement');
     await composer.press('Enter');
     await composer.fill('Send announcement');
     await composer.press('Enter');
     await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(2);
-    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('0/2 done');
+    await expect(composer).toHaveValue('');
+    await expect(composer).toBeFocused();
+
+    // Subtasks are saved immediately as their own tasks; Cancel only discards parent edits.
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toHaveCount(0);
 
     const row = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
@@ -784,13 +826,22 @@ test.describe('Tasks UI', () => {
     await expect(row.getByTestId('subtask-row').nth(0)).toContainText('Draft announcement');
     await expect(row.getByTestId('subtask-row').nth(1)).toContainText('Send announcement');
 
-    // Check off one step from details, save, and verify the row shows 1/2.
+    // Cycle a subtask from the parent's subtask list: todo -> doing -> done.
     await page.getByRole('button', { name: 'Launch checklist', exact: true }).click();
     dialog = page.getByRole('dialog', { name: 'Task details' });
-    await dialog
-      .getByRole('checkbox', { name: 'Complete subtask "Draft announcement"' })
-      .click();
-    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    const draftDetailRow = dialog
+      .getByTestId('detail-subtask-row')
+      .filter({ hasText: 'Draft announcement' });
+    const draftDetailStatus = draftDetailRow.getByTestId('detail-subtask-status');
+    await draftDetailStatus.click();
+    await expect(draftDetailStatus).toHaveAttribute('data-status', 'doing');
+    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('0/2 done');
+    await draftDetailStatus.click();
+    await expect(draftDetailStatus).toHaveAttribute('data-status', 'done');
+    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('1/2 done');
+    await expect(page.getByRole('status').filter({ hasText: 'Subtask completed' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close task details' }).click();
+
     await expect(row.getByTestId('subtask-progress')).toHaveText('1/2');
     await expect(row.getByTestId('subtask-row')).toHaveCount(1);
     await expect(row.getByTestId('subtask-row')).toContainText('Send announcement');
@@ -803,13 +854,14 @@ test.describe('Tasks UI', () => {
     await expect(row.getByTestId('subtask-progress')).toHaveText('1/2');
     await expect(row.getByTestId('subtask-row')).toHaveCount(1);
 
-    // Completing the doing parent checks off remaining subtasks; Undo restores doing at 1/2.
+    // Completing the doing parent completes all descendants; Undo restores doing at 1/2.
     await parentStatus.click();
     await expect(page.getByTestId('task-row')).toHaveCount(0);
     await expect(
       page.getByRole('status').filter({ hasText: 'Task completed with its subtasks' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Undo' }).click();
+    // The latest toast belongs to the parent completion (an earlier subtask toast may remain).
+    await page.getByRole('button', { name: 'Undo' }).last().click();
     const restoredRow = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
     await expect(restoredRow.getByTestId('task-status')).toHaveAttribute('data-status', 'doing');
     await expect(restoredRow.getByTestId('subtask-progress')).toHaveText('1/2');
@@ -828,10 +880,16 @@ test.describe('Tasks UI', () => {
     dialog = page.getByRole('dialog', { name: 'Task details' });
     await expect(dialog.getByLabel('Add a subtask')).toHaveCount(0);
     await expect(dialog).toContainText('Reopen this task to check off or add subtasks.');
-    await expect(dialog.getByRole('checkbox', { name: /subtask/ }).first()).toBeDisabled();
+    await expect(dialog.getByTestId('detail-subtask-status').first()).toBeDisabled();
+
+    // Completed subtasks still open in their own editor, where nesting is disabled while done.
+    await dialog.getByRole('button', { name: 'Edit subtask "Send announcement"' }).click();
+    dialog = page.getByRole('dialog', { name: 'Subtask details' });
+    await expect(dialog.getByLabel('Add a subtask')).toHaveCount(0);
+    await expect(dialog).toContainText('Reopen this subtask from its parent to add nested subtasks.');
     await dialog.getByRole('button', { name: 'Close task details' }).click();
 
-    // Reopening the done parent returns it to todo and resets the checklist.
+    // Reopening the done parent returns it to todo and resets the whole subtree.
     await completedRow.getByTestId('task-status').click();
     await page.getByTestId('nav-inbox').click();
     const reopenedRow = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
@@ -840,7 +898,7 @@ test.describe('Tasks UI', () => {
     await expect(reopenedRow.getByTestId('subtask-row')).toHaveCount(2);
   });
 
-  test('subtask deletion warning mentions steps and backup import accepts legacy tasks', async ({
+  test('subtask deletion warning mentions steps and legacy version 1 backups migrate', async ({
     page,
   }) => {
     await openFresh(page);
@@ -852,35 +910,52 @@ test.describe('Tasks UI', () => {
     await expect(confirm).toContainText('along with its 2 subtasks');
     await confirm.getByRole('button', { name: 'Cancel' }).click();
 
-    // Simulate an older backup exported before subtasks existed.
+    // Export current data, then rewrite it into the old v1 shape with embedded subtasks
+    // and legacy completed booleans (no parentId).
     await openDataMenu(page);
     const backupDownloadPromise = page.waitForEvent('download');
     await page.getByRole('menuitem', { name: 'Export backup (.json)' }).click();
-    const backup = JSON.parse(await readFile(await (await backupDownloadPromise).path(), 'utf8'));
-    // Convert to the oldest supported shape: completed booleans and no subtasks.
-    for (const task of backup.data.tasks) {
-      delete task.subtasks;
-      task.completed = task.status === 'done';
-      delete task.status;
-    }
+    const legacy = JSON.parse(await readFile(await (await backupDownloadPromise).path(), 'utf8'));
+    const roots = legacy.data.tasks.filter((task: { parentId: string | null }) => task.parentId === null);
+    const children = legacy.data.tasks.filter((task: { parentId: string | null }) => task.parentId !== null);
+    legacy.version = 1;
+    legacy.data.version = 1;
+    legacy.data.tasks = roots.map((root: Record<string, unknown>) => {
+      const subtasks = children
+        .filter((child: { parentId: string }) => child.parentId === root.id)
+        .sort((a: { order: number }, b: { order: number }) => a.order - b.order)
+        .map((child: Record<string, unknown>) => ({
+          id: child.id,
+          title: child.title,
+          completed: child.status === 'done',
+          completedAt: child.completedAt,
+          createdAt: child.createdAt,
+        }));
+      const { parentId: _parentId, status, ...rest } = root;
+      const legacyRoot = { ...rest, completed: status === 'done' };
+      return subtasks.length > 0 ? { ...legacyRoot, subtasks } : legacyRoot;
+    });
 
     const chooserPromise = page.waitForEvent('filechooser');
     await openDataMenu(page);
     await page.getByRole('menuitem', { name: 'Import backup' }).click();
     await (await chooserPromise).setFiles({
-      name: 'legacy-backup.json',
+      name: 'legacy-v1-backup.json',
       mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(backup)),
+      buffer: Buffer.from(JSON.stringify(legacy)),
     });
     const replace = page.getByRole('dialog', { name: 'Replace your current data?' });
     await replace.getByRole('button', { name: 'Replace data' }).click();
-    await expect(page.getByTestId('task-row').filter({ hasText: 'Review project brief' })).toBeVisible();
-    await expect(
-      page
-        .getByTestId('task-row')
-        .filter({ hasText: 'Review project brief' })
-        .getByTestId('subtask-progress'),
-    ).toHaveCount(0);
+
+    // v1 embedded subtasks became their own open task elements (todo) and task counts stay intact.
+    await expect(page.getByTestId('task-row')).toHaveCount(3);
+    const migratedRow = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });
+    await expect(migratedRow.getByTestId('subtask-progress')).toHaveText('1/2');
+    await expect(migratedRow.getByTestId('subtask-row')).toHaveCount(1);
+    await expect(migratedRow.getByTestId('subtask-row')).toContainText(
+      'Leave comments on the timeline',
+    );
+    await expect(migratedRow.getByTestId('subtask-status')).toHaveAttribute('data-status', 'todo');
   });
 
   test('production CSP is present, no off-origin requests load, and skip link preserves routing', async ({
@@ -957,7 +1032,14 @@ test.describe('Tasks UI', () => {
 
     await page.getByRole('button', { name: 'Buy groceries', exact: true }).click();
     await check('Task details');
+    await page
+      .getByRole('dialog', { name: 'Task details' })
+      .getByRole('button', { name: 'Edit subtask "Check what\'s already in the pantry"' })
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Subtask details' })).toBeVisible();
+    await check('Subtask details');
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.getByTestId('nav-today').click();
     await check('Today');

@@ -25,12 +25,12 @@ function makeTask(overrides: Partial<Task>): Task {
     tags: [],
     dueDate: null,
     listId: INBOX_ID,
+    parentId: null,
     status: 'todo',
     completedAt: null,
     createdAt: '2026-12-20T10:00:00.000Z',
     updatedAt: '2026-12-20T10:00:00.000Z',
     order: 1,
-    subtasks: [],
     ...overrides,
   };
 }
@@ -47,8 +47,10 @@ describe('view selectors', () => {
       makeTask({ id: 'b', order: 3 }),
       makeTask({ id: 'c', listId: 'list-work', order: 2 }),
       makeTask({ id: 'd', status: 'done', order: 9 }),
+      makeTask({ id: 'child-of-a', parentId: 'a', order: 99 }),
     ]);
 
+    // Subtasks are rendered under their parent, never as standalone view rows.
     expect(getTasksForView(data, { kind: 'inbox' }, TODAY).map((task) => task.id)).toEqual([
       'b',
       'a',
@@ -177,38 +179,69 @@ describe('list validation and sanitization', () => {
     expect(cleaned.tasks[2]?.title).toBe('Untitled task');
   });
 
-  it('cleans subtasks when sanitizing, including completed parents', () => {
+  it('repairs task hierarchies, list inheritance, and done cascades when sanitizing', () => {
     const now = '2026-12-27T10:00:00.000Z';
     const cleaned = sanitizeData({
       version: DATA_VERSION,
-      lists: [createSampleData(TODAY).lists[0]!],
+      lists: createSampleData(TODAY).lists.slice(0, 2), // Inbox + Work
       tasks: [
+        makeTask({ id: 'root', title: 'Root', listId: 'list-work' }),
         makeTask({
-          id: 'open-parent',
-          subtasks: [
-            { id: 'a', title: '  First  ', completed: false, completedAt: null, createdAt: now },
-            { id: 'b', title: '   ', completed: false, completedAt: null, createdAt: now },
-          ],
+          id: 'child-a',
+          parentId: 'root',
+          listId: INBOX_ID,
+          tags: ['should-clear'],
+          dueDate: TODAY,
+          order: 1,
         }),
-        makeTask({
-          id: 'done-parent',
-          status: 'done',
-          completedAt: now,
-          subtasks: [
-            { id: 'c', title: 'Should become done', completed: false, completedAt: null, createdAt: now },
-          ],
-        }),
+        makeTask({ id: 'grandchild', parentId: 'child-a', listId: INBOX_ID, order: 1 }),
+        makeTask({ id: 'orphan', parentId: 'missing-parent', listId: INBOX_ID }),
+        makeTask({ id: 'done-root', status: 'done', completedAt: now }),
+        makeTask({ id: 'done-child', parentId: 'done-root', status: 'todo' }),
+        makeTask({ id: 'cycle-a', parentId: 'cycle-b' }),
+        makeTask({ id: 'cycle-b', parentId: 'cycle-a' }),
       ],
     });
+    const byId = new Map(cleaned.tasks.map((task) => [task.id, task]));
 
-    expect(cleaned.tasks[0]?.subtasks).toEqual([
-      { id: 'a', title: 'First', completed: false, completedAt: null, createdAt: now },
-    ]);
-    expect(cleaned.tasks[1]?.subtasks[0]).toMatchObject({
-      id: 'c',
-      title: 'Should become done',
-      completed: true,
+    expect(byId.get('child-a')).toMatchObject({
+      parentId: 'root',
+      listId: 'list-work',
+      tags: [],
+      dueDate: null,
     });
-    expect(cleaned.tasks[1]?.subtasks[0]?.completedAt).not.toBeNull();
+    expect(byId.get('grandchild')).toMatchObject({
+      parentId: 'child-a',
+      listId: 'list-work',
+    });
+    expect(byId.get('orphan')?.parentId).toBeNull();
+    expect(byId.get('done-child')).toMatchObject({ status: 'done' });
+    expect(byId.get('done-child')?.completedAt).toBeTruthy();
+
+    // A parent cycle is broken: one task becomes the root, the other its subtask.
+    const cycleA = byId.get('cycle-a');
+    const cycleB = byId.get('cycle-b');
+    expect([cycleA?.parentId, cycleB?.parentId].filter((parentId) => parentId === null)).toHaveLength(1);
+    expect(
+      cycleA?.parentId === 'cycle-b' || cycleB?.parentId === 'cycle-a',
+    ).toBe(true);
+  });
+
+  it('promotes tasks deeper than the supported nesting limit to root tasks', () => {
+    const tasks: Task[] = Array.from({ length: 8 }, (_, index) =>
+      makeTask({
+        id: `level-${index}`,
+        parentId: index === 0 ? null : `level-${index - 1}`,
+        order: index,
+      }),
+    );
+    const cleaned = sanitizeData({ version: DATA_VERSION, lists: [makeData([]).lists[0]!], tasks });
+    const byId = new Map(cleaned.tasks.map((task) => [task.id, task]));
+
+    expect(byId.get('level-0')?.parentId).toBeNull();
+    expect(byId.get('level-5')?.parentId).toBe('level-4');
+    // Depth 6 is promoted to a new root instead of silently disappearing.
+    expect(byId.get('level-6')?.parentId).toBeNull();
+    expect(byId.get('level-7')?.parentId).toBe('level-6');
   });
 });

@@ -118,6 +118,7 @@ export function summarizeTags(tasks: Task[]): TagSummary[] {
   const counts = new Map<string, TagSummary>();
 
   for (const task of tasks) {
+    if (task.parentId !== null) continue;
     for (const tag of uniqueTags(task.tags)) {
       const entry = counts.get(tag) ?? { name: tag, openCount: 0, totalCount: 0 };
       entry.totalCount += 1;

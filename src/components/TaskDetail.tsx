@@ -1,10 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   CalendarPlus,
-  Check,
   ChevronDown,
+  ChevronRight,
   Download,
   ExternalLink,
+  ListTree,
   Plus,
   Tag as TagIcon,
   Trash2,
@@ -12,45 +13,58 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { buildGoogleCalendarUrl, buildIcs, taskIcsFilename } from '../lib/calendar';
-import { cn } from '../lib/cn';
-import { LIMITS } from '../lib/constants';
+import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
 import { downloadFile } from '../lib/download';
-import { createId } from '../lib/ids';
+import { getDirectChildren, getSubtaskProgress, getTaskDepth } from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
-import { getSubtaskProgress } from '../lib/subtasks';
 import { parseTagInput } from '../lib/tags';
 import { useToast } from '../lib/toast';
-import type { Subtask, Task, TaskList } from '../types';
+import type { Task, TaskList } from '../types';
 import { TagPill } from './TagPill';
+import { TaskStatusButton } from './TaskStatusButton';
 
 interface TaskDetailProps {
   task: Task;
+  /** All tasks, used to render nested child tasks and their progress. */
+  tasks: Task[];
   lists: TaskList[];
   /** Which field receives focus when the pop-up opens. */
   initialFocus?: 'title' | 'subtask';
   onClose: () => void;
+  /** Switches the pop-up to another task (used when opening a subtask from its parent). */
+  onOpenTask: (task: Task) => void;
+  /** Cycles a child task's status from the subtask list. */
+  onToggleTask: (task: Task) => void;
   onRequestDelete: (task: Task) => void;
 }
 
 export function TaskDetail({
   task,
+  tasks,
   lists,
   initialFocus = 'title',
   onClose,
+  onOpenTask,
+  onToggleTask,
   onRequestDelete,
 }: TaskDetailProps) {
-  const { updateTask, flushPersistence } = useTasks();
+  const { updateTask, addSubtask, flushPersistence } = useTasks();
   const { toast } = useToast();
+
+  const isSubtask = task.parentId !== null;
+  const isDone = task.status === 'done';
+  const parentTask = task.parentId ? (tasks.find((entry) => entry.id === task.parentId) ?? null) : null;
+  const childTasks = getDirectChildren(tasks, task.id);
+  const childProgress = getSubtaskProgress(tasks, task.id);
+  const taskDepth = getTaskDepth(tasks, task.id);
+  const canAddNested = !isDone && taskDepth < MAX_SUBTASK_DEPTH;
 
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [dueDate, setDueDate] = useState(task.dueDate ?? '');
   const [listId, setListId] = useState(task.listId);
   const [tagInput, setTagInput] = useState(task.tags.map((tag) => `#${tag}`).join(' '));
-  const [subtasks, setSubtasks] = useState<Subtask[]>(() =>
-    task.subtasks.map((subtask) => ({ ...subtask })),
-  );
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);
@@ -60,41 +74,38 @@ export function TaskDetail({
 
   const parsedTags = useMemo(() => parseTagInput(tagInput), [tagInput]);
   const hasValidDueDate = isValidDateString(dueDate);
-  const subtaskProgress = getSubtaskProgress(subtasks);
+  const dialogTitle = isSubtask ? 'Subtask details' : 'Task details';
 
   useEffect(() => {
-    if (initialFocus === 'subtask' && task.status !== 'done') {
+    if (initialFocus === 'subtask' && canAddNested) {
       newSubtaskRef.current?.focus();
     }
-  }, [initialFocus, task.status]);
+  }, [canAddNested, initialFocus]);
 
   function handleAddSubtask() {
-    const cleanTitle = newSubtaskTitle.trim();
-    if (!cleanTitle) {
+    if (isDone) return;
+    const cleanSubtaskTitle = newSubtaskTitle.trim();
+    if (!cleanSubtaskTitle) {
       setSubtaskError('Give the subtask a title first.');
       newSubtaskRef.current?.focus();
       return;
     }
-    if (cleanTitle.length > LIMITS.subtaskTitle) {
-      setSubtaskError(`Subtask titles can be up to ${LIMITS.subtaskTitle} characters.`);
+    if (cleanSubtaskTitle.length > LIMITS.taskTitle) {
+      setSubtaskError(`Subtask titles can be up to ${LIMITS.taskTitle} characters.`);
       return;
     }
-    if (subtasks.length >= LIMITS.subtasksPerTask) {
-      setSubtaskError(`A task can have up to ${LIMITS.subtasksPerTask} subtasks.`);
+    if (!canAddNested) {
+      setSubtaskError('Maximum subtask depth reached.');
       return;
     }
 
-    const now = new Date().toISOString();
-    setSubtasks((current) => [
-      ...current,
-      {
-        id: createId('subtask'),
-        title: cleanTitle,
-        completed: false,
-        completedAt: null,
-        createdAt: now,
-      },
-    ]);
+    // Subtasks are real task elements and are saved immediately; no need to press Save changes.
+    const created = addSubtask(task.id, cleanSubtaskTitle);
+    if (!created) {
+      setSubtaskError("Couldn't add that subtask right now. Try again.");
+      return;
+    }
+
     setNewSubtaskTitle('');
     setSubtaskError(null);
     newSubtaskRef.current?.focus();
@@ -107,35 +118,6 @@ export function TaskDetail({
     }
   }
 
-  function handleToggleDraftSubtask(id: string) {
-    if (task.status === 'done') return;
-    const now = new Date().toISOString();
-    setSubtasks((current) =>
-      current.map((subtask) =>
-        subtask.id === id
-          ? {
-              ...subtask,
-              completed: !subtask.completed,
-              completedAt: subtask.completed ? null : now,
-            }
-          : subtask,
-      ),
-    );
-    if (subtaskError) setSubtaskError(null);
-  }
-
-  function handleRenameDraftSubtask(id: string, nextTitle: string) {
-    setSubtasks((current) =>
-      current.map((subtask) => (subtask.id === id ? { ...subtask, title: nextTitle } : subtask)),
-    );
-    if (subtaskError) setSubtaskError(null);
-  }
-
-  function handleDeleteDraftSubtask(id: string) {
-    setSubtasks((current) => current.filter((subtask) => subtask.id !== id));
-    if (subtaskError) setSubtaskError(null);
-  }
-
   const previewTask = {
     ...task,
     title: title.trim() || task.title,
@@ -145,16 +127,13 @@ export function TaskDetail({
     listId: lists.some((list) => list.id === listId) ? listId : task.listId,
   };
 
-  const googleCalendarUrl = hasValidDueDate ? buildGoogleCalendarUrl(previewTask) : null;
+  const googleCalendarUrl =
+    !isSubtask && hasValidDueDate ? buildGoogleCalendarUrl(previewTask) : null;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const cleanTitle = title.trim();
-    const tagResult = parseTagInput(tagInput);
-    const cleanedSubtasks = subtasks.map((subtask) => ({
-      ...subtask,
-      title: subtask.title.trim(),
-    }));
+    const tagResult = isSubtask ? { tags: [], invalid: [] } : parseTagInput(tagInput);
     let hasError = false;
 
     if (!cleanTitle) {
@@ -164,21 +143,18 @@ export function TaskDetail({
       setTitleError(null);
     }
 
-    if (tagResult.invalid.length > 0) {
-      setTagError('Tags must start with # and use letters, numbers, hyphens or underscores.');
-      hasError = true;
-    } else if (tagResult.tags.length > LIMITS.tagsPerTask) {
-      setTagError(`A task can have up to ${LIMITS.tagsPerTask} tags.`);
-      hasError = true;
+    if (!isSubtask) {
+      if (tagResult.invalid.length > 0) {
+        setTagError('Tags must start with # and use letters, numbers, hyphens or underscores.');
+        hasError = true;
+      } else if (tagResult.tags.length > LIMITS.tagsPerTask) {
+        setTagError(`A task can have up to ${LIMITS.tagsPerTask} tags.`);
+        hasError = true;
+      } else {
+        setTagError(null);
+      }
     } else {
       setTagError(null);
-    }
-
-    if (cleanedSubtasks.some((subtask) => subtask.title.length === 0)) {
-      setSubtaskError("Subtask titles can't be empty. Fill it in or delete that step.");
-      hasError = true;
-    } else {
-      setSubtaskError(null);
     }
 
     if (hasError) {
@@ -186,14 +162,18 @@ export function TaskDetail({
       return;
     }
 
-    const updated = updateTask(task.id, {
-      title: cleanTitle,
-      description,
-      tags: tagResult.tags,
-      dueDate: hasValidDueDate ? dueDate : null,
-      listId,
-      subtasks: cleanedSubtasks,
-    });
+    const updated = updateTask(
+      task.id,
+      isSubtask
+        ? { title: cleanTitle, description }
+        : {
+            title: cleanTitle,
+            description,
+            tags: tagResult.tags,
+            dueDate: hasValidDueDate ? dueDate : null,
+            listId,
+          },
+    );
 
     if (!updated) {
       setTitleError("Couldn't save this task. Check the title and try again.");
@@ -206,7 +186,7 @@ export function TaskDetail({
   }
 
   function handleDownloadIcs() {
-    if (!hasValidDueDate) return;
+    if (isSubtask || !hasValidDueDate) return;
     const ics = buildIcs([previewTask], lists, {
       now: new Date(),
       calendarName: previewTask.title,
@@ -230,7 +210,7 @@ export function TaskDetail({
         >
           <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line py-4 pr-4 pl-6">
             <Dialog.Title className="text-[17px] font-semibold tracking-[-0.01em] text-ink">
-              Task details
+              {dialogTitle}
             </Dialog.Title>
             <Dialog.Close asChild>
               <button type="button" className="icon-btn -mr-1" aria-label="Close task details">
@@ -239,11 +219,28 @@ export function TaskDetail({
             </Dialog.Close>
           </div>
           <Dialog.Description id="task-detail-description" className="sr-only">
-            Edit the title, description, due date, list, tags, and subtasks for this task.
+            {isSubtask
+              ? 'Edit the title, description, and nested subtasks for this subtask.'
+              : 'Edit the title, description, due date, list, tags, and subtasks for this task.'}
           </Dialog.Description>
 
           <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              {isSubtask && (
+                <div
+                  className="flex items-center gap-2 rounded-lg bg-sidebar px-3 py-2 text-xs leading-5 text-muted"
+                  data-testid="subtask-parent-context"
+                >
+                  <ListTree size={14} className="shrink-0 text-faint" aria-hidden="true" />
+                  <span className="min-w-0 truncate">
+                    Subtask of{' '}
+                    <span className="font-medium text-ink">
+                      {parentTask?.title ?? 'parent task'}
+                    </span>
+                  </span>
+                </div>
+              )}
+
               <div>
                 <label htmlFor="detail-title" className="field-label">
                   Title
@@ -259,7 +256,7 @@ export function TaskDetail({
                   }}
                   maxLength={LIMITS.taskTitle}
                   className="text-field text-[15px] font-medium"
-                  placeholder="What needs to be done?"
+                  placeholder={isSubtask ? 'What needs to be done for this step?' : 'What needs to be done?'}
                   aria-invalid={titleError ? 'true' : undefined}
                   aria-describedby={titleError ? 'detail-title-error' : undefined}
                   autoComplete="off"
@@ -280,195 +277,188 @@ export function TaskDetail({
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                   maxLength={LIMITS.taskDescription}
-                  rows={5}
-                  placeholder="Add notes, links, or context…"
+                  rows={4}
+                  placeholder={
+                    isSubtask
+                      ? 'Add notes or context for this subtask…'
+                      : 'Add notes, links, or context…'
+                  }
                   className="text-field resize-y leading-6"
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="detail-due" className="field-label">
-                    Due date
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="detail-due"
-                      type="date"
-                      value={dueDate}
-                      onChange={(event) => setDueDate(event.target.value)}
-                      className="text-field min-w-0 flex-1"
-                    />
-                    {dueDate && (
-                      <button
-                        type="button"
-                        onClick={() => setDueDate('')}
-                        className="btn btn-ghost shrink-0 px-2.5 py-2 text-xs"
+              {!isSubtask && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="detail-due" className="field-label">
+                      Due date
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="detail-due"
+                        type="date"
+                        value={dueDate}
+                        onChange={(event) => setDueDate(event.target.value)}
+                        className="text-field min-w-0 flex-1"
+                      />
+                      {dueDate && (
+                        <button
+                          type="button"
+                          onClick={() => setDueDate('')}
+                          className="btn btn-ghost shrink-0 px-2.5 py-2 text-xs"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="detail-list" className="field-label">
+                      List
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="detail-list"
+                        value={lists.some((list) => list.id === listId) ? listId : task.listId}
+                        onChange={(event) => setListId(event.target.value)}
+                        className="text-field appearance-none pr-9"
                       >
-                        Clear
-                      </button>
-                    )}
+                        {lists.map((list) => (
+                          <option key={list.id} value={list.id}>
+                            {list.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        size={16}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-faint"
+                      />
+                    </div>
                   </div>
                 </div>
+              )}
 
+              {!isSubtask && (
                 <div>
-                  <label htmlFor="detail-list" className="field-label">
-                    List
+                  <label htmlFor="detail-tags" className="field-label">
+                    Tags
                   </label>
                   <div className="relative">
-                    <select
-                      id="detail-list"
-                      value={lists.some((list) => list.id === listId) ? listId : task.listId}
-                      onChange={(event) => setListId(event.target.value)}
-                      className="text-field appearance-none pr-9"
-                    >
-                      {lists.map((list) => (
-                        <option key={list.id} value={list.id}>
-                          {list.name}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      size={16}
+                    <TagIcon
+                      size={14}
                       aria-hidden="true"
-                      className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-faint"
+                      className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint"
+                    />
+                    <input
+                      id="detail-tags"
+                      value={tagInput}
+                      onChange={(event) => {
+                        setTagInput(event.target.value);
+                        if (tagError) setTagError(null);
+                      }}
+                      placeholder="#work #urgent"
+                      className="text-field pl-9"
+                      aria-invalid={tagError ? 'true' : undefined}
+                      aria-describedby={tagError ? 'detail-tags-error' : 'detail-tags-hint'}
+                      autoComplete="off"
+                      spellCheck={false}
                     />
                   </div>
+                  {tagError ? (
+                    <p id="detail-tags-error" role="alert" className="mt-1.5 text-xs text-danger">
+                      {tagError}
+                    </p>
+                  ) : (
+                    <p id="detail-tags-hint" className="mt-1.5 text-xs leading-5 text-muted">
+                      Separate tags with spaces. Typing{' '}
+                      <code className="rounded bg-hover px-1 font-sans text-[11px]">#work</code>{' '}
+                      creates the tag <span className="font-medium text-ink">#work</span>.
+                    </p>
+                  )}
+                  {parsedTags.tags.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Tag preview">
+                      {parsedTags.tags.map((tag) => (
+                        <TagPill key={tag} tag={tag} />
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-
-              <div>
-                <label htmlFor="detail-tags" className="field-label">
-                  Tags
-                </label>
-                <div className="relative">
-                  <TagIcon
-                    size={14}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint"
-                  />
-                  <input
-                    id="detail-tags"
-                    value={tagInput}
-                    onChange={(event) => {
-                      setTagInput(event.target.value);
-                      if (tagError) setTagError(null);
-                    }}
-                    placeholder="#work #urgent"
-                    className="text-field pl-9"
-                    aria-invalid={tagError ? 'true' : undefined}
-                    aria-describedby={tagError ? 'detail-tags-error' : 'detail-tags-hint'}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                </div>
-                {tagError ? (
-                  <p id="detail-tags-error" role="alert" className="mt-1.5 text-xs text-danger">
-                    {tagError}
-                  </p>
-                ) : (
-                  <p id="detail-tags-hint" className="mt-1.5 text-xs leading-5 text-muted">
-                    Separate tags with spaces. Typing{' '}
-                    <code className="rounded bg-hover px-1 font-sans text-[11px]">#work</code>{' '}
-                    creates the tag <span className="font-medium text-ink">#work</span>.
-                  </p>
-                )}
-                {parsedTags.tags.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Tag preview">
-                    {parsedTags.tags.map((tag) => (
-                      <TagPill key={tag} tag={tag} />
-                    ))}
-                  </div>
-                )}
-              </div>
+              )}
 
               <section aria-labelledby="subtasks-heading">
                 <div className="mb-2 flex items-center justify-between gap-3">
-                  <h3 id="subtasks-heading" className="field-label mb-0">
+                  <h3 id="subtasks-heading" className="text-xs font-semibold text-muted">
                     Subtasks
                   </h3>
-                  {subtaskProgress.total > 0 && (
+                  {childProgress.total > 0 && (
                     <span
                       className="text-xs font-medium text-faint tabular-nums"
                       data-testid="detail-subtask-progress"
                     >
-                      {subtaskProgress.completed}/{subtaskProgress.total} done
+                      {childProgress.completed}/{childProgress.total} done
                     </span>
                   )}
                 </div>
 
-                {subtasks.length === 0 && task.status !== 'done' && (
+                {childTasks.length === 0 && !isDone && (
                   <p className="mb-2.5 text-xs leading-5 text-faint">
-                    Break this task into smaller steps.
+                    {isSubtask
+                      ? 'Break this subtask into smaller steps.'
+                      : 'Break this task into smaller steps.'}
                   </p>
                 )}
 
-                {subtasks.length > 0 && (
+                {childTasks.length > 0 && (
                   <ul className="mb-2.5 space-y-0.5" aria-label="Subtasks">
-                    {subtasks.map((subtask, index) => (
-                      <li
-                        key={subtask.id}
-                        className="group/subtask flex items-center gap-2 rounded-lg px-1.5 py-1 transition-colors hover:bg-hover/70"
-                        data-testid="detail-subtask-row"
-                      >
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={subtask.completed}
-                          aria-label={
-                            subtask.completed
-                              ? `Mark subtask "${subtask.title}" as not completed`
-                              : `Complete subtask "${subtask.title}"`
-                          }
-                          disabled={task.status === 'done'}
-                          onClick={() => handleToggleDraftSubtask(subtask.id)}
-                          className={cn(
-                            'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-                            subtask.completed
-                              ? 'border-accent bg-accent text-white'
-                              : 'border-[#bbb6b2] bg-canvas text-accent hover:border-accent hover:bg-accent-soft',
-                          )}
+                    {childTasks.map((child) => {
+                      const childNested = getSubtaskProgress(tasks, child.id);
+                      return (
+                        <li
+                          key={child.id}
+                          className="group/detail-subtask flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-hover/70"
+                          data-testid="detail-subtask-row"
+                          data-task-id={child.id}
+                          data-status={child.status}
                         >
-                          <Check
-                            size={10}
-                            strokeWidth={3}
-                            aria-hidden="true"
-                            className={cn(
-                              'transition-opacity',
-                              subtask.completed
-                                ? 'opacity-100'
-                                : 'opacity-0 group-hover/subtask:opacity-100',
-                            )}
+                          <TaskStatusButton
+                            small
+                            status={child.status}
+                            taskTitle={child.title}
+                            onToggle={() => onToggleTask(child)}
+                            disabled={isDone}
+                            testId="detail-subtask-status"
                           />
-                        </button>
-                        <input
-                          value={subtask.title}
-                          onChange={(event) =>
-                            handleRenameDraftSubtask(subtask.id, event.target.value)
-                          }
-                          maxLength={LIMITS.subtaskTitle}
-                          aria-label={`Subtask title ${index + 1}`}
-                          className={cn(
-                            'min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none transition-colors hover:border-line focus:border-accent/60 focus:bg-canvas focus:ring-2 focus:ring-accent/10',
-                            subtask.completed ? 'text-faint line-through' : 'text-ink',
+                          <button
+                            type="button"
+                            onClick={() => onOpenTask(child)}
+                            className="min-w-0 flex-1 truncate rounded-md px-1.5 py-1 text-left text-[13px] leading-5 text-ink outline-none transition-colors hover:text-accent"
+                            aria-label={`Edit subtask "${child.title}"`}
+                          >
+                            {child.title}
+                          </button>
+                          {childNested.total > 0 && (
+                            <span
+                              className="shrink-0 text-[11px] font-medium text-faint tabular-nums"
+                              title={`${childNested.completed} of ${childNested.total} nested subtasks completed`}
+                              data-testid="detail-nested-progress"
+                            >
+                              {childNested.completed}/{childNested.total}
+                            </span>
                           )}
-                          autoComplete="off"
-                          spellCheck={false}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDraftSubtask(subtask.id)}
-                          aria-label={`Delete subtask "${subtask.title}"`}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-faint opacity-0 transition-all hover:bg-hover hover:text-danger focus-visible:opacity-100 group-hover/subtask:opacity-100 max-md:opacity-100"
-                        >
-                          <X size={14} aria-hidden="true" />
-                        </button>
-                      </li>
-                    ))}
+                          <ChevronRight
+                            size={14}
+                            className="shrink-0 text-faint opacity-70"
+                            aria-hidden="true"
+                          />
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
 
-                {task.status !== 'done' ? (
+                {canAddNested ? (
                   <div className="flex items-center gap-1.5 rounded-lg border border-dashed border-line-strong bg-canvas px-2.5 py-1.5 transition-colors focus-within:border-accent/60">
                     <Plus size={15} className="shrink-0 text-faint" aria-hidden="true" />
                     <input
@@ -480,7 +470,7 @@ export function TaskDetail({
                         if (subtaskError) setSubtaskError(null);
                       }}
                       onKeyDown={handleNewSubtaskKeyDown}
-                      maxLength={LIMITS.subtaskTitle}
+                      maxLength={LIMITS.taskTitle}
                       placeholder="Add a subtask…"
                       aria-label="Add a subtask"
                       aria-invalid={subtaskError ? 'true' : undefined}
@@ -497,9 +487,16 @@ export function TaskDetail({
                       Add
                     </button>
                   </div>
+                ) : isDone ? (
+                  <p className="text-xs leading-5 text-faint">
+                    {isSubtask
+                      ? 'Reopen this subtask from its parent to add nested subtasks.'
+                      : 'Reopen this task to check off or add subtasks.'}
+                  </p>
                 ) : (
                   <p className="text-xs leading-5 text-faint">
-                    Reopen this task to check off or add subtasks.
+                    Maximum subtask depth reached. Add subtasks to a different task or edit an
+                    existing one.
                   </p>
                 )}
 

@@ -21,7 +21,7 @@ import {
   groupTasksByDate,
   splitTodayTasks,
 } from '../lib/selectors';
-import type { AppData, Subtask, Task, View } from '../types';
+import type { AppData, Task, View } from '../types';
 import { EmptyState } from './EmptyState';
 import { Kbd } from './Kbd';
 import { TaskRow } from './TaskRow';
@@ -171,12 +171,12 @@ function SectionHeader({ label, count, tone = 'default' }: SectionHeaderProps) {
 interface TaskRowsProps {
   tasks: Task[];
   data: AppData;
+  allTasks: Task[];
   today: string;
   showList: boolean;
   onOpenTask: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task) => void;
-  onToggleSubtask: (task: Task, subtask: Subtask) => void;
   onRequestDeleteTask: (task: Task) => void;
   onTagClick: (tag: string) => void;
 }
@@ -184,12 +184,12 @@ interface TaskRowsProps {
 function TaskRows({
   tasks,
   data,
+  allTasks,
   today,
   showList,
   onOpenTask,
   onAddSubtask,
   onToggleTask,
-  onToggleSubtask,
   onRequestDeleteTask,
   onTagClick,
 }: TaskRowsProps) {
@@ -199,13 +199,13 @@ function TaskRows({
         <TaskRow
           key={task.id}
           task={task}
+          allTasks={allTasks}
           lists={data.lists}
           today={today}
           showList={showList}
           onOpen={onOpenTask}
           onAddSubtask={onAddSubtask}
           onToggle={onToggleTask}
-          onToggleSubtask={onToggleSubtask}
           onRequestDelete={onRequestDeleteTask}
           onTagClick={onTagClick}
         />
@@ -221,7 +221,6 @@ interface TaskViewContentProps {
   onOpenTask: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task) => void;
-  onToggleSubtask: (task: Task, subtask: Subtask) => void;
   onRequestDeleteTask: (task: Task) => void;
   onTagClick: (tag: string) => void;
   onOpenQuickAdd: () => void;
@@ -235,7 +234,6 @@ export function TaskViewContent({
   onOpenTask,
   onAddSubtask,
   onToggleTask,
-  onToggleSubtask,
   onRequestDeleteTask,
   onTagClick,
   onOpenQuickAdd,
@@ -244,11 +242,11 @@ export function TaskViewContent({
   const tasks = getTasksForView(data, view, today);
   const rowProps = {
     data,
+    allTasks: data.tasks,
     today,
     onOpenTask,
     onAddSubtask,
     onToggleTask,
-    onToggleSubtask,
     onRequestDeleteTask,
     onTagClick,
   };

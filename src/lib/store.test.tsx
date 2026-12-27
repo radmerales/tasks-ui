@@ -1,10 +1,11 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
-import { LIMITS } from './constants';
-import { INBOX_ID, type Subtask, type Task } from '../types';
+import { MAX_SUBTASK_DEPTH } from './constants';
+import { getSubtreeTasks } from './hierarchy';
 import { createMemoryStorage, type StorageAdapter } from './storage';
 import { TaskProvider, useTasks } from './store';
+import { DATA_VERSION, INBOX_ID, type Task } from '../types';
 
 function wrapperFor(storage: StorageAdapter) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -27,6 +28,7 @@ describe('task store', () => {
     const storage = createMemoryStorage();
     const { result } = await setup(storage);
 
+    expect(result.current.data.version).toBe(DATA_VERSION);
     expect(result.current.data.lists).toHaveLength(1);
     expect(result.current.data.lists[0]?.id).toBe(INBOX_ID);
     expect(result.current.data.tasks).toEqual([]);
@@ -36,7 +38,7 @@ describe('task store', () => {
     });
   });
 
-  it('adds tasks with cleaned fields and increasing order', async () => {
+  it('adds root tasks with cleaned fields and increasing root order', async () => {
     const storage = createMemoryStorage();
     const { result } = await setup(storage);
 
@@ -67,12 +69,15 @@ describe('task store', () => {
       tags: ['work', 'focus'],
       dueDate: '2026-12-28',
       listId: INBOX_ID,
+      parentId: null,
       status: 'todo',
+      completedAt: null,
       order: 1,
     });
     expect(createdSecond).toMatchObject({
       title: 'Second task',
       dueDate: null,
+      parentId: null,
       order: 2,
     });
     expect(result.current.data.tasks).toHaveLength(2);
@@ -86,6 +91,7 @@ describe('task store', () => {
 
     await waitFor(async () => {
       const saved = await storage.load();
+      expect(saved?.version).toBe(DATA_VERSION);
       expect(saved?.tasks).toHaveLength(2);
       expect(saved?.tasks.find((task) => task.id === createdFirst.id)?.tags).toEqual([
         'work',
@@ -94,7 +100,7 @@ describe('task store', () => {
     });
   });
 
-  it('updates tasks, toggles completion, and ignores invalid edits', async () => {
+  it('updates tasks, cycles status, and ignores invalid edits', async () => {
     const { result } = await setup();
     let task!: Task;
     act(() => {
@@ -153,33 +159,155 @@ describe('task store', () => {
     expect(result.current.setTaskStatus('missing', 'done')).toBeNull();
   });
 
-  it('deletes and restores tasks without duplicating them', async () => {
+  it('creates subtasks as their own task elements with inherited context and nesting', async () => {
     const { result } = await setup();
-    let task!: Task;
+    let parent!: Task;
+    let child!: Task;
+    let nested!: Task;
     act(() => {
-      task = result.current.addTask({ title: 'Temporary', tags: ['x'] })!;
+      const created = result.current.addList('Projects');
+      expect(created.ok).toBe(true);
+      const listId = created.ok ? created.list.id : INBOX_ID;
+      parent = result.current.addTask({ title: 'Launch', listId })!;
+      child = result.current.addSubtask(parent.id, '  Phase 1  ')!;
+      nested = result.current.addSubtask(child.id, 'Draft announcement')!;
     });
 
-    let removed: Task | null = null;
-    act(() => {
-      removed = result.current.deleteTask(task.id);
+    expect(child).toMatchObject({
+      title: 'Phase 1',
+      parentId: parent.id,
+      listId: parent.listId,
+      description: '',
+      tags: [],
+      dueDate: null,
+      status: 'todo',
+      order: 1,
     });
-    expect(removed).not.toBeNull();
-    expect(result.current.data.tasks).toHaveLength(0);
-    expect(result.current.deleteTask(task.id)).toBeNull();
+    expect(child.id).not.toBe(parent.id);
+    expect(child.listId).not.toBe(INBOX_ID);
+    expect(nested).toMatchObject({
+      title: 'Draft announcement',
+      parentId: child.id,
+      listId: parent.listId,
+      order: 1,
+    });
 
+    // Sibling checklist order increases; a nested task does not affect root ordering.
+    let sibling!: Task;
     act(() => {
-      expect(result.current.restoreTask(removed as Task)).toBe(true);
+      sibling = result.current.addSubtask(parent.id, 'Phase 2')!;
     });
-    expect(result.current.data.tasks).toHaveLength(1);
-    expect(result.current.data.tasks[0]?.title).toBe('Temporary');
+    expect(sibling.order).toBe(2);
+    expect(child.order).toBe(1);
+
+    // Rejects blanks, missing parents, and done parents.
     act(() => {
-      expect(result.current.restoreTask(removed as Task)).toBe(false);
+      expect(result.current.addSubtask(parent.id, '   ')).toBeNull();
+      expect(result.current.addSubtask('missing-parent', 'Nope')).toBeNull();
+      result.current.setTaskStatus(parent.id, 'done');
+      expect(result.current.addSubtask(parent.id, 'Blocked while done')).toBeNull();
+      result.current.setTaskStatus(parent.id, 'todo');
     });
-    expect(result.current.data.tasks).toHaveLength(1);
+
+    // Editing a subtask updates its title/description but ignores root-only fields.
+    act(() => {
+      result.current.updateTask(child.id, {
+        title: 'Phase 1 — updated',
+        description: 'Child description',
+        tags: ['ignored'],
+        dueDate: '2026-12-30',
+        listId: INBOX_ID,
+      });
+    });
+    const edited = result.current.data.tasks.find((entry) => entry.id === child.id)!;
+    expect(edited).toMatchObject({
+      title: 'Phase 1 — updated',
+      description: 'Child description',
+      tags: [],
+      dueDate: null,
+      listId: parent.listId,
+      parentId: parent.id,
+    });
+
+    expect(result.current.data.tasks).toHaveLength(4);
   });
 
-  it('creates, renames, and deletes lists while keeping tasks safe', async () => {
+  it('enforces the maximum subtask nesting depth', async () => {
+    const { result } = await setup();
+    let current!: Task;
+    const created: Task[] = [];
+    act(() => {
+      current = result.current.addTask({ title: 'Level 0' })!;
+      created.push(current);
+      for (let level = 1; level <= MAX_SUBTASK_DEPTH; level += 1) {
+        const next = result.current.addSubtask(current.id, `Level ${level}`);
+        expect(next).not.toBeNull();
+        current = next as Task;
+        created.push(current);
+      }
+    });
+    expect(created).toHaveLength(MAX_SUBTASK_DEPTH + 1);
+
+    act(() => {
+      expect(result.current.addSubtask(current.id, 'Too deep')).toBeNull();
+      // A sibling at the deepest allowed level still works.
+      const parentOfDeepest = created[created.length - 2]!;
+      expect(result.current.addSubtask(parentOfDeepest.id, 'Deep sibling')).not.toBeNull();
+    });
+    expect(result.current.data.tasks).toHaveLength(MAX_SUBTASK_DEPTH + 2);
+  });
+
+  it('deletes and restores a whole subtask subtree without duplicating tasks', async () => {
+    const { result } = await setup();
+    let parent!: Task;
+    let child!: Task;
+    let nested!: Task;
+    act(() => {
+      parent = result.current.addTask({ title: 'Parent', tags: ['keep'] })!;
+      child = result.current.addSubtask(parent.id, 'Child')!;
+      nested = result.current.addSubtask(child.id, 'Nested')!;
+    });
+
+    // Deleting a middle subtask removes it and its descendants but keeps the root.
+    let removedChild!: Task[] | null;
+    act(() => {
+      removedChild = result.current.deleteTask(child.id);
+    });
+    expect(removedChild?.map((task) => task.id).sort()).toEqual([child.id, nested.id].sort());
+    expect(result.current.data.tasks.map((task) => task.id)).toEqual([parent.id]);
+    expect(result.current.deleteTask(child.id)).toBeNull();
+
+    act(() => {
+      expect(result.current.restoreTasks(removedChild as Task[])).toBe(true);
+    });
+    expect(result.current.data.tasks).toHaveLength(3);
+    expect(
+      result.current.data.tasks.find((task) => task.id === nested.id)?.parentId,
+    ).toBe(child.id);
+    act(() => {
+      expect(result.current.restoreTasks(removedChild as Task[])).toBe(false);
+    });
+    expect(result.current.data.tasks).toHaveLength(3);
+
+    // Deleting the root removes the entire subtree; restoring brings all of it back.
+    let removedRoot!: Task[] | null;
+    act(() => {
+      removedRoot = result.current.deleteTask(parent.id);
+    });
+    expect(removedRoot).toHaveLength(3);
+    expect(result.current.data.tasks).toHaveLength(0);
+    act(() => {
+      expect(result.current.restoreTasks(removedRoot as Task[])).toBe(true);
+    });
+    expect(result.current.data.tasks).toHaveLength(3);
+    expect(result.current.data.tasks.find((task) => task.id === parent.id)).toMatchObject({
+      title: 'Parent',
+      tags: ['keep'],
+      parentId: null,
+    });
+  });
+
+  it('moves a root task’s whole branch when changing or deleting its list', async () => {
     const { result } = await setup();
     let listId = '';
     act(() => {
@@ -193,19 +321,39 @@ describe('task store', () => {
       expect(result.current.addList('side project').ok).toBe(false);
       expect(result.current.addList('   ').ok).toBe(false);
       expect(result.current.addList('inbox').ok).toBe(false);
+      expect(result.current.renameList(INBOX_ID, 'Nope').ok).toBe(false);
     });
 
     let task!: Task;
+    let child!: Task;
+    let nested!: Task;
     act(() => {
       task = result.current.addTask({ title: 'In list', listId })!;
+      child = result.current.addSubtask(task.id, 'Child')!;
+      nested = result.current.addSubtask(child.id, 'Nested')!;
     });
     expect(task.listId).toBe(listId);
+    expect(child.listId).toBe(listId);
+    expect(nested.listId).toBe(listId);
+
+    act(() => {
+      result.current.updateTask(task.id, { listId: INBOX_ID });
+    });
+    for (const id of [task.id, child.id, nested.id]) {
+      expect(result.current.data.tasks.find((entry) => entry.id === id)?.listId).toBe(INBOX_ID);
+    }
+
+    act(() => {
+      result.current.updateTask(task.id, { listId });
+    });
+    for (const id of [task.id, child.id, nested.id]) {
+      expect(result.current.data.tasks.find((entry) => entry.id === id)?.listId).toBe(listId);
+    }
 
     act(() => {
       const renamed = result.current.renameList(listId, 'Renamed');
       expect(renamed.ok).toBe(true);
-      expect(result.current.renameList(INBOX_ID, 'Nope').ok).toBe(false);
-      expect(result.current.renameList(listId, 'INBOX').ok).toBe(false);
+      result.current.renameList(listId, 'INBOX');
     });
     expect(result.current.data.lists.find((list) => list.id === listId)?.name).toBe('Renamed');
 
@@ -213,9 +361,107 @@ describe('task store', () => {
       expect(result.current.deleteList(listId)).toBe(true);
     });
     expect(result.current.data.lists.some((list) => list.id === listId)).toBe(false);
-    expect(result.current.data.tasks.find((entry) => entry.id === task.id)?.listId).toBe(INBOX_ID);
+    for (const id of [task.id, child.id, nested.id]) {
+      expect(result.current.data.tasks.find((entry) => entry.id === id)?.listId).toBe(INBOX_ID);
+    }
     expect(result.current.deleteList(listId)).toBe(false);
     expect(result.current.deleteList(INBOX_ID)).toBe(false);
+  });
+
+  it('moves todo -> doing -> done across nested tasks and restores exact snapshot on undo', async () => {
+    const { result } = await setup();
+    let root!: Task;
+    let childA!: Task;
+    let childB!: Task;
+    let nestedA!: Task;
+    let nestedB!: Task;
+
+    act(() => {
+      root = result.current.addTask({ title: 'Launch' })!;
+      childA = result.current.addSubtask(root.id, 'Phase 1')!;
+      childB = result.current.addSubtask(root.id, 'Phase 2')!;
+      nestedA = result.current.addSubtask(childA.id, 'Draft announcement')!;
+      nestedB = result.current.addSubtask(childA.id, 'Send announcement')!;
+      // Pre-complete one nested step and one direct child before the snapshot.
+      result.current.setTaskStatus(nestedB.id, 'done');
+      result.current.setTaskStatus(childB.id, 'done');
+    });
+    const find = (id: string) => result.current.data.tasks.find((entry) => entry.id === id)!;
+    const nestedDoneAt = find(nestedB.id).completedAt;
+    const snapshot = getSubtreeTasks(result.current.data.tasks, root.id);
+    expect(snapshot.map((task) => [task.id, task.status])).toEqual([
+      [root.id, 'todo'],
+      [childA.id, 'todo'],
+      [nestedA.id, 'todo'],
+      [nestedB.id, 'done'],
+      [childB.id, 'done'],
+    ]);
+
+    // todo -> doing leaves every descendant untouched.
+    act(() => {
+      result.current.setTaskStatus(root.id, 'doing');
+    });
+    expect(find(root.id)).toMatchObject({ status: 'doing', completedAt: null });
+    expect(find(childA.id).status).toBe('todo');
+    expect(find(nestedA.id).status).toBe('todo');
+    expect(find(nestedB.id).status).toBe('done');
+
+    // doing -> done cascades through every descendant while preserving earlier timestamps.
+    act(() => {
+      result.current.setTaskStatus(root.id, 'done');
+    });
+    expect(find(root.id).status).toBe('done');
+    expect(find(childA.id).status).toBe('done');
+    expect(find(nestedA.id).status).toBe('done');
+    expect(find(nestedB.id).status).toBe('done');
+    expect(find(childB.id).status).toBe('done');
+    expect(find(nestedB.id).completedAt).toBe(nestedDoneAt);
+    for (const id of [root.id, childA.id, nestedA.id]) {
+      expect(find(id).completedAt).not.toBeNull();
+    }
+
+    // Undo restores the exact snapshot statuses and timestamps at every level.
+    act(() => {
+      expect(result.current.restoreTaskStatuses(snapshot)).toBe(true);
+    });
+    expect(getSubtreeTasks(result.current.data.tasks, root.id).map((task) => [task.id, task.status])).toEqual([
+      [root.id, 'todo'],
+      [childA.id, 'todo'],
+      [nestedA.id, 'todo'],
+      [nestedB.id, 'done'],
+      [childB.id, 'done'],
+    ]);
+    expect(find(nestedB.id).completedAt).toBe(nestedDoneAt);
+
+    // done -> todo resets the whole subtree to todo.
+    act(() => {
+      result.current.setTaskStatus(root.id, 'done');
+      result.current.setTaskStatus(root.id, 'todo');
+    });
+    for (const task of getSubtreeTasks(result.current.data.tasks, root.id)) {
+      expect(task.status).toBe('todo');
+      expect(task.completedAt).toBeNull();
+    }
+
+    // Leaving done for doing also resets descendants; completing a subtask leaves its parent.
+    act(() => {
+      result.current.setTaskStatus(root.id, 'done');
+      result.current.setTaskStatus(root.id, 'doing');
+    });
+    expect(find(root.id).status).toBe('doing');
+    for (const task of getSubtreeTasks(result.current.data.tasks, root.id).slice(1)) {
+      expect(task.status).toBe('todo');
+      expect(task.completedAt).toBeNull();
+    }
+
+    act(() => {
+      result.current.setTaskStatus(childA.id, 'done');
+    });
+    expect(find(childA.id).status).toBe('done');
+    expect(find(nestedA.id).status).toBe('done');
+    expect(find(root.id).status).toBe('doing');
+
+    expect(result.current.restoreTaskStatuses([{ ...snapshot[0]!, id: 'missing' }])).toBe(false);
   });
 
   it('replaces data, enforces limits, and seeds samples only when empty', async () => {
@@ -224,15 +470,18 @@ describe('task store', () => {
     act(() => {
       expect(result.current.seedSample()).toBe(true);
     });
-    expect(result.current.data.tasks.length).toBeGreaterThan(5);
+    expect(result.current.data.tasks).toHaveLength(15);
     expect(result.current.data.lists.some((list) => list.name === 'Work')).toBe(true);
+    expect(
+      result.current.data.tasks.filter((task) => task.parentId === 'sample-review-brief'),
+    ).toHaveLength(2);
 
     act(() => {
       expect(result.current.seedSample()).toBe(false);
     });
 
     const custom = {
-      version: 1 as const,
+      version: DATA_VERSION,
       lists: [],
       tasks: [
         {
@@ -242,12 +491,12 @@ describe('task store', () => {
           tags: [],
           dueDate: null,
           listId: 'nowhere',
+          parentId: null,
           status: 'todo' as const,
           completedAt: null,
           createdAt: '2026-12-27T00:00:00.000Z',
           updatedAt: '2026-12-27T00:00:00.000Z',
           order: 1,
-          subtasks: [],
         },
       ],
     };
@@ -263,223 +512,24 @@ describe('task store', () => {
     const storage = createMemoryStorage();
     const first = await setup(storage);
     act(() => {
-      first.result.current.addTask({ title: 'Survives reload', tags: ['persist'] });
+      const root = first.result.current.addTask({ title: 'Survives reload', tags: ['persist'] })!;
+      first.result.current.addSubtask(root.id, 'Nested survives too');
     });
     await waitFor(async () => {
-      expect((await storage.load())?.tasks).toHaveLength(1);
+      expect((await storage.load())?.tasks).toHaveLength(2);
     });
     first.unmount();
 
     const second = await setup(storage);
-    expect(second.result.current.data.tasks).toHaveLength(1);
-    expect(second.result.current.data.tasks[0]).toMatchObject({
+    expect(second.result.current.data.version).toBe(DATA_VERSION);
+    expect(second.result.current.data.tasks).toHaveLength(2);
+    expect(second.result.current.data.tasks.find((task) => task.parentId === null)).toMatchObject({
       title: 'Survives reload',
       tags: ['persist'],
     });
-  });
-
-  it('stores cleaned subtasks on new and updated tasks', async () => {
-    const { result } = await setup();
-    let task!: Task;
-    act(() => {
-      task = result.current.addTask({ title: 'Parent task' })!;
+    expect(second.result.current.data.tasks.find((task) => task.parentId !== null)).toMatchObject({
+      title: 'Nested survives too',
     });
-    expect(task.subtasks).toEqual([]);
-
-    const createdAt = '2026-12-27T09:00:00.000Z';
-    act(() => {
-      result.current.updateTask(task.id, {
-        subtasks: [
-          { id: 'step-1', title: '  First step  ', completed: false, completedAt: null, createdAt },
-          { id: 'step-2', title: 'Second step', completed: true, completedAt: null, createdAt },
-          { id: 'step-3', title: '   ', completed: false, completedAt: null, createdAt },
-        ],
-      });
-    });
-
-    const updated = result.current.data.tasks.find((entry) => entry.id === task.id);
-    expect(updated?.subtasks).toHaveLength(2);
-    expect(updated?.subtasks[0]).toMatchObject({
-      id: 'step-1',
-      title: 'First step',
-      completed: false,
-      completedAt: null,
-    });
-    expect(updated?.subtasks[1]).toMatchObject({
-      id: 'step-2',
-      title: 'Second step',
-      completed: true,
-    });
-    expect(updated?.subtasks[1]?.completedAt).not.toBeNull();
-
-    const many: Subtask[] = Array.from({ length: LIMITS.subtasksPerTask + 5 }, (_, index) => ({
-      id: `step-${index}`,
-      title: `Step ${index}`,
-      completed: false,
-      completedAt: null,
-      createdAt,
-    }));
-    act(() => {
-      result.current.updateTask(task.id, { subtasks: many });
-    });
-    expect(
-      result.current.data.tasks.find((entry) => entry.id === task.id)?.subtasks,
-    ).toHaveLength(LIMITS.subtasksPerTask);
-  });
-
-  it('toggles individual subtasks and keeps completion timestamps consistent', async () => {
-    const { result } = await setup();
-    let task!: Task;
-    act(() => {
-      task = result.current.addTask({ title: 'With steps' })!;
-    });
-    const createdAt = '2026-12-27T09:00:00.000Z';
-    act(() => {
-      result.current.updateTask(task.id, {
-        subtasks: [
-          { id: 'a', title: 'Step A', completed: false, completedAt: null, createdAt },
-          { id: 'b', title: 'Step B', completed: false, completedAt: null, createdAt },
-        ],
-      });
-    });
-
-    act(() => {
-      result.current.setSubtaskCompleted(task.id, 'a', true);
-    });
-    let updated = result.current.data.tasks.find((entry) => entry.id === task.id);
-    expect(updated?.status).toBe('todo');
-    expect(updated?.subtasks.find((step) => step.id === 'a')?.completed).toBe(true);
-    expect(updated?.subtasks.find((step) => step.id === 'a')?.completedAt).not.toBeNull();
-    expect(updated?.subtasks.find((step) => step.id === 'b')?.completed).toBe(false);
-
-    act(() => {
-      result.current.setSubtaskCompleted(task.id, 'a', false);
-    });
-    updated = result.current.data.tasks.find((entry) => entry.id === task.id);
-    expect(updated?.subtasks.find((step) => step.id === 'a')).toMatchObject({
-      completed: false,
-      completedAt: null,
-    });
-
-    expect(result.current.setSubtaskCompleted(task.id, 'missing', true)).toBeNull();
-    expect(result.current.setSubtaskCompleted('missing-task', 'a', true)).toBeNull();
-  });
-
-  it('moves todo -> doing -> done, cascades only into done, and restores exact state on undo', async () => {
-    const { result } = await setup();
-    let task!: Task;
-    act(() => {
-      task = result.current.addTask({ title: 'Launch' })!;
-    });
-    const doneAt = '2026-12-27T08:00:00.000Z';
-    act(() => {
-      result.current.updateTask(task.id, {
-        subtasks: [
-          {
-            id: 'a',
-            title: 'Already done',
-            completed: true,
-            completedAt: doneAt,
-            createdAt: doneAt,
-          },
-          {
-            id: 'b',
-            title: 'Still open',
-            completed: false,
-            completedAt: null,
-            createdAt: doneAt,
-          },
-        ],
-      });
-    });
-    const snapshot = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(snapshot.status).toBe('todo');
-
-    // todo -> doing leaves subtasks and completion timestamps untouched.
-    act(() => {
-      result.current.setTaskStatus(task.id, 'doing');
-    });
-    const doing = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(doing.status).toBe('doing');
-    expect(doing.completedAt).toBeNull();
-    expect(doing.subtasks).toEqual(snapshot.subtasks);
-
-    // doing -> done checks off remaining subtasks while preserving earlier timestamps.
-    act(() => {
-      result.current.setTaskStatus(task.id, 'done');
-    });
-    const completed = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(completed.status).toBe('done');
-    expect(completed.completedAt).not.toBeNull();
-    expect(completed.subtasks.every((step) => step.completed)).toBe(true);
-    expect(completed.subtasks.find((step) => step.id === 'a')?.completedAt).toBe(doneAt);
-    const autoCompletedAt = completed.subtasks.find((step) => step.id === 'b')?.completedAt;
-    expect(autoCompletedAt).not.toBeNull();
-
-    // A done parent refuses to reopen a single step.
-    act(() => {
-      result.current.setSubtaskCompleted(task.id, 'b', false);
-    });
-    expect(
-      result.current.data.tasks
-        .find((entry) => entry.id === task.id)
-        ?.subtasks.find((step) => step.id === 'b')?.completed,
-    ).toBe(true);
-
-    // Undo restores the pre-completion snapshot: status todo, A stays done, B is open.
-    act(() => {
-      expect(result.current.restoreTaskStatus(snapshot)).toBe(true);
-    });
-    const restored = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(restored.status).toBe('todo');
-    expect(restored.completedAt).toBeNull();
-    expect(restored.subtasks).toEqual(snapshot.subtasks);
-
-    // done -> todo (reopen) resets every step.
-    act(() => {
-      result.current.setTaskStatus(task.id, 'done');
-      result.current.setTaskStatus(task.id, 'todo');
-    });
-    const reopened = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(reopened.status).toBe('todo');
-    expect(reopened.subtasks.every((step) => !step.completed && step.completedAt === null)).toBe(
-      true,
-    );
-
-    // Leaving done for doing also resets the checklist; updates to a done parent force steps done.
-    act(() => {
-      result.current.setTaskStatus(task.id, 'done');
-      result.current.setTaskStatus(task.id, 'doing');
-    });
-    const doingAgain = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(doingAgain.status).toBe('doing');
-    expect(doingAgain.subtasks.every((step) => !step.completed && step.completedAt === null)).toBe(
-      true,
-    );
-
-    act(() => {
-      result.current.setTaskStatus(task.id, 'done');
-      result.current.updateTask(task.id, {
-        subtasks: [
-          {
-            id: 'new',
-            title: 'Added while done',
-            completed: false,
-            completedAt: null,
-            createdAt: doneAt,
-          },
-        ],
-      });
-    });
-    const doneWithNew = result.current.data.tasks.find((entry) => entry.id === task.id)!;
-    expect(doneWithNew.subtasks[0]).toMatchObject({
-      id: 'new',
-      title: 'Added while done',
-      completed: true,
-    });
-    expect(doneWithNew.subtasks[0]?.completedAt).not.toBeNull();
-
-    expect(result.current.restoreTaskStatus({ ...snapshot, id: 'missing' })).toBe(false);
   });
 
   it('falls back to memory with a warning if storage fails', async () => {

@@ -9,13 +9,13 @@ import {
   type ReactNode,
 } from 'react';
 import { appDataSchema } from './backup';
-import { BROADCAST_CHANNEL, LIMITS } from './constants';
+import { BROADCAST_CHANNEL, LIMITS, MAX_SUBTASK_DEPTH } from './constants';
 import { isValidDateString, todayString } from './dates';
+import { getSubtreeIds, getSubtreeTasks, getTaskDepth } from './hierarchy';
 import { createId } from './ids';
 import { createSampleData } from './sample-data';
 import { createInboxList, sanitizeData, validateListName } from './selectors';
 import { createIndexedDbStorage, type StorageAdapter } from './storage';
-import { normalizeSubtasks } from './subtasks';
 import { normalizeTagName } from './tags';
 import {
   DATA_VERSION,
@@ -73,12 +73,13 @@ export interface TaskContextValue {
   dismissedStorageWarning: boolean;
   dismissStorageWarning(): void;
   addTask(draft: TaskDraft): Task | null;
+  addSubtask(parentId: string, title: string): Task | null;
   updateTask(id: string, patch: TaskPatch): Task | null;
   setTaskStatus(id: string, status: TaskStatus): Task | null;
-  restoreTaskStatus(snapshot: Task): boolean;
-  setSubtaskCompleted(taskId: string, subtaskId: string, completed: boolean): Task | null;
-  deleteTask(id: string): Task | null;
-  restoreTask(task: Task): boolean;
+  /** Restores status + completedAt for a snackbar Undo; snapshot contains the whole affected subtree. */
+  restoreTaskStatuses(snapshot: Task[]): boolean;
+  deleteTask(id: string): Task[] | null;
+  restoreTasks(tasks: Task[]): boolean;
   addList(name: string): ListResult;
   renameList(id: string, name: string): ListResult;
   deleteList(id: string): boolean;
@@ -214,7 +215,10 @@ export function TaskProvider({
         draft.listId && previous.lists.some((list) => list.id === draft.listId)
           ? draft.listId
           : INBOX_ID;
-      const order = previous.tasks.reduce((max, task) => Math.max(max, task.order), 0) + 1;
+      const order =
+        previous.tasks
+          .filter((task) => task.parentId === null)
+          .reduce((max, task) => Math.max(max, task.order), 0) + 1;
       const task: Task = {
         id: createId(),
         title,
@@ -222,16 +226,53 @@ export function TaskProvider({
         tags: cleanTags(draft.tags),
         dueDate: isValidDateString(draft.dueDate) ? draft.dueDate : null,
         listId,
+        parentId: null,
         status: 'todo',
         completedAt: null,
         createdAt: now,
         updatedAt: now,
         order,
-        subtasks: [],
       };
 
       mutate((prev) => ({ ...prev, tasks: [task, ...prev.tasks] }));
       return task;
+    },
+    [mutate],
+  );
+
+  const addSubtask = useCallback(
+    (parentId: string, rawTitle: string): Task | null => {
+      const title = rawTitle.trim().slice(0, LIMITS.taskTitle);
+      if (!title) return null;
+
+      const previous = dataRef.current;
+      const parent = previous.tasks.find((task) => task.id === parentId);
+      if (!parent || parent.status === 'done') return null;
+      if (previous.tasks.length >= LIMITS.tasks) return null;
+      if (getTaskDepth(previous.tasks, parentId) >= MAX_SUBTASK_DEPTH) return null;
+
+      const now = new Date().toISOString();
+      const order =
+        previous.tasks
+          .filter((task) => task.parentId === parentId)
+          .reduce((max, task) => Math.max(max, task.order), 0) + 1;
+      const child: Task = {
+        id: createId('subtask'),
+        title,
+        description: '',
+        tags: [],
+        dueDate: null,
+        listId: parent.listId,
+        parentId,
+        status: 'todo',
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        order,
+      };
+
+      mutate((prev) => ({ ...prev, tasks: [...prev.tasks, child] }));
+      return child;
     },
     [mutate],
   );
@@ -245,37 +286,50 @@ export function TaskProvider({
       const nextTitle = patch.title !== undefined ? cleanTitle(patch.title) : existing.title;
       if (!nextTitle) return null;
 
+      const isSubtask = existing.parentId !== null;
       const now = new Date().toISOString();
-      let updated: Task = {
+      const nextListId =
+        !isSubtask &&
+        patch.listId !== undefined &&
+        previous.lists.some((list) => list.id === patch.listId)
+          ? patch.listId
+          : existing.listId;
+      const updated: Task = {
         ...existing,
         title: nextTitle,
         description:
           patch.description !== undefined
             ? patch.description.slice(0, LIMITS.taskDescription)
             : existing.description,
-        tags: patch.tags !== undefined ? cleanTags(patch.tags) : existing.tags,
-        dueDate:
-          patch.dueDate !== undefined
+        // Subtasks inherit list/tags/due date from their branch; only root tasks edit them.
+        tags: isSubtask
+          ? []
+          : patch.tags !== undefined
+            ? cleanTags(patch.tags)
+            : existing.tags,
+        dueDate: isSubtask
+          ? null
+          : patch.dueDate !== undefined
             ? isValidDateString(patch.dueDate)
               ? patch.dueDate
               : null
             : existing.dueDate,
-        listId:
-          patch.listId !== undefined &&
-          previous.lists.some((list) => list.id === patch.listId)
-            ? patch.listId
-            : existing.listId,
-        subtasks: normalizeSubtasks(patch.subtasks ?? existing.subtasks, {
-          forceCompleted: existing.status === 'done',
-          now,
-        }),
+        listId: nextListId,
         updatedAt: now,
       };
 
-      mutate((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((task) => (task.id === id ? updated : task)),
-      }));
+      mutate((prev) => {
+        const movedList = !isSubtask && nextListId !== existing.listId;
+        const movedIds = movedList ? getSubtreeIds(prev.tasks, id) : null;
+        return {
+          ...prev,
+          tasks: prev.tasks.map((task) => {
+            if (task.id === id) return updated;
+            if (!movedIds?.has(task.id)) return task;
+            return { ...task, listId: nextListId, updatedAt: now };
+          }),
+        };
+      });
       return updated;
     },
     [mutate],
@@ -290,129 +344,110 @@ export function TaskProvider({
 
       const now = new Date().toISOString();
       const wasDone = existing.status === 'done';
-      // Entering "done" checks off remaining steps; leaving "done" resets the checklist.
-      const subtasks =
-        status === 'done'
-          ? normalizeSubtasks(existing.subtasks, { forceCompleted: true, now })
-          : wasDone
-            ? normalizeSubtasks(
-                (existing.subtasks ?? []).map((subtask) => ({
-                  ...subtask,
-                  completed: false,
-                  completedAt: null,
-                })),
-                { now },
-              )
-            : normalizeSubtasks(existing.subtasks, { now });
-      const updated: Task = {
-        ...existing,
-        status,
-        completedAt: status === 'done' ? now : null,
-        subtasks,
-        updatedAt: now,
-      };
+      let updatedTask: Task | null = null;
 
-      mutate((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((task) => (task.id === id ? updated : task)),
-      }));
-      return updated;
+      // Entering "done" cascades completion through every descendant; leaving "done"
+      // resets all descendants to To do. Moving between todo and doing leaves them alone.
+      mutate((prev) => {
+        const subtreeIds = getSubtreeIds(prev.tasks, id);
+        const tasks = prev.tasks.map((task) => {
+          if (task.id === id) {
+            updatedTask = {
+              ...task,
+              status,
+              completedAt: status === 'done' ? now : null,
+              updatedAt: now,
+            };
+            return updatedTask;
+          }
+          if (!subtreeIds.has(task.id)) return task;
+
+          if (status === 'done') {
+            return task.status === 'done'
+              ? task
+              : { ...task, status: 'done' as const, completedAt: now, updatedAt: now };
+          }
+          if (wasDone) {
+            return { ...task, status: 'todo' as const, completedAt: null, updatedAt: now };
+          }
+          return task;
+        });
+        return { ...prev, tasks };
+      });
+
+      return updatedTask;
     },
     [mutate],
   );
 
-  const restoreTaskStatus = useCallback(
-    (snapshot: Task): boolean => {
-      const existing = dataRef.current.tasks.find((task) => task.id === snapshot.id);
-      if (!existing) return false;
+  const restoreTaskStatuses = useCallback(
+    (snapshot: Task[]): boolean => {
+      const previous = dataRef.current;
+      const existingIds = new Set(previous.tasks.map((task) => task.id));
+      const snapshots = new Map(
+        snapshot.filter((task) => existingIds.has(task.id)).map((task) => [task.id, task]),
+      );
+      if (snapshots.size === 0) return false;
 
       const now = new Date().toISOString();
-      const restored: Task = {
-        ...existing,
-        status: snapshot.status,
-        completedAt: snapshot.completedAt,
-        subtasks: normalizeSubtasks(snapshot.subtasks, {
-          forceCompleted: snapshot.status === 'done',
-          now,
-        }),
-        updatedAt: now,
-      };
       mutate((prev) => ({
         ...prev,
-        tasks: prev.tasks.map((task) => (task.id === snapshot.id ? restored : task)),
+        tasks: prev.tasks.map((task) => {
+          const original = snapshots.get(task.id);
+          if (!original) return task;
+          return {
+            ...task,
+            status: original.status,
+            completedAt: original.completedAt,
+            updatedAt: now,
+          };
+        }),
       }));
       return true;
     },
     [mutate],
   );
 
-  const setSubtaskCompleted = useCallback(
-    (taskId: string, subtaskId: string, completed: boolean): Task | null => {
+  const deleteTask = useCallback(
+    (id: string): Task[] | null => {
       const previous = dataRef.current;
-      const existing = previous.tasks.find((task) => task.id === taskId);
-      if (!existing) return null;
-
-      const subtask = existing.subtasks.find((entry) => entry.id === subtaskId);
-      if (!subtask) return null;
-      // A done parent can only own completed steps until it is reopened.
-      if (existing.status === 'done' && !completed) return existing;
-      if (subtask.completed === completed) return existing;
-
-      const now = new Date().toISOString();
-      const updated: Task = {
-        ...existing,
-        subtasks: existing.subtasks.map((entry) =>
-          entry.id === subtaskId
-            ? {
-                ...entry,
-                completed,
-                completedAt: completed ? now : null,
-              }
-            : entry,
-        ),
-        updatedAt: now,
-      };
+      const removed = getSubtreeTasks(previous.tasks, id);
+      if (removed.length === 0) return null;
+      const removedIds = new Set(removed.map((task) => task.id));
       mutate((prev) => ({
         ...prev,
-        tasks: prev.tasks.map((task) => (task.id === taskId ? updated : task)),
+        tasks: prev.tasks.filter((task) => !removedIds.has(task.id)),
       }));
-      return updated;
+      return removed;
     },
     [mutate],
   );
 
-  const deleteTask = useCallback(
-    (id: string): Task | null => {
-      const existing = dataRef.current.tasks.find((task) => task.id === id);
-      if (!existing) return null;
-      mutate((prev) => ({ ...prev, tasks: prev.tasks.filter((task) => task.id !== id) }));
-      return existing;
-    },
-    [mutate],
-  );
-
-  const restoreTask = useCallback(
-    (task: Task): boolean => {
+  const restoreTasks = useCallback(
+    (tasks: Task[]): boolean => {
       const previous = dataRef.current;
-      if (previous.tasks.some((existing) => existing.id === task.id)) return false;
-      if (previous.tasks.length >= LIMITS.tasks) return false;
+      const existingIds = new Set(previous.tasks.map((task) => task.id));
+      const candidates = tasks.filter((task) => !existingIds.has(task.id));
+      if (candidates.length === 0) return false;
+      if (previous.tasks.length + candidates.length > LIMITS.tasks) return false;
 
-      const listId = previous.lists.some((list) => list.id === task.listId)
-        ? task.listId
-        : INBOX_ID;
-      const now = new Date().toISOString();
-      const restored: Task = {
-        ...task,
-        listId,
-        updatedAt: now,
-        tags: cleanTags(task.tags),
-        subtasks: normalizeSubtasks(task.subtasks, {
-          forceCompleted: task.status === 'done',
-          now,
-        }),
-      };
+      const availableIds = new Set([...existingIds, ...candidates.map((task) => task.id)]);
+      const listIds = new Set(previous.lists.map((list) => list.id));
+      const restored = candidates.map((task) => {
+        const parentId =
+          task.parentId && task.parentId !== task.id && availableIds.has(task.parentId)
+            ? task.parentId
+            : null;
+        return {
+          ...task,
+          parentId,
+          listId: listIds.has(task.listId) ? task.listId : INBOX_ID,
+          tags: parentId === null ? cleanTags(task.tags) : [],
+          dueDate: parentId === null ? task.dueDate : null,
+        };
+      });
 
-      mutate((prev) => ({ ...prev, tasks: [restored, ...prev.tasks] }));
+      mutate((prev) => ({ ...prev, tasks: [...prev.tasks, ...restored] }));
       return true;
     },
     [mutate],
@@ -539,12 +574,12 @@ export function TaskProvider({
       dismissedStorageWarning,
       dismissStorageWarning,
       addTask,
+      addSubtask,
       updateTask,
       setTaskStatus,
-      restoreTaskStatus,
-      setSubtaskCompleted,
+      restoreTaskStatuses,
       deleteTask,
-      restoreTask,
+      restoreTasks,
       addList,
       renameList,
       deleteList,
@@ -553,6 +588,7 @@ export function TaskProvider({
     }),
     [
       addList,
+      addSubtask,
       addTask,
       data,
       deleteList,
@@ -563,10 +599,9 @@ export function TaskProvider({
       ready,
       renameList,
       replaceData,
-      restoreTask,
-      restoreTaskStatus,
+      restoreTaskStatuses,
+      restoreTasks,
       seedSample,
-      setSubtaskCompleted,
       setTaskStatus,
       storageWarning,
       updateTask,
