@@ -521,7 +521,11 @@ test.describe('Tasks UI', () => {
   });
 
   test('core screens and overlays pass automated WCAG A/AA checks', async ({ page }) => {
+    // Scan the reduced-motion experience so fade/slide animations never skew computed colors.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+
     async function check(label: string) {
+      await page.waitForTimeout(50);
       const results = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
         .analyze();
