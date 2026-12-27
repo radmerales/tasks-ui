@@ -246,6 +246,122 @@ describe('task store', () => {
     expect(result.current.data.tasks).toHaveLength(MAX_SUBTASK_DEPTH + 2);
   });
 
+  it('moves tasks as subtasks or siblings and restores placements for undo', async () => {
+    const { result } = await setup();
+    let source!: Task;
+    let sourceChild!: Task;
+    let target!: Task;
+    let targetChild!: Task;
+    let third!: Task;
+    act(() => {
+      source = result.current.addTask({
+        title: 'Source',
+        tags: ['work'],
+        dueDate: '2026-12-28',
+      })!;
+      sourceChild = result.current.addSubtask(source.id, 'Source child')!;
+      target = result.current.addTask({ title: 'Target' })!;
+      targetChild = result.current.addSubtask(target.id, 'Target child')!;
+      third = result.current.addTask({ title: 'Third' })!;
+    });
+    const originalSource = result.current.data.tasks.find((task) => task.id === source.id)!;
+
+    // Drop Source onto Target: it becomes a subtask, its subtree follows, and
+    // root-only fields are cleared.
+    let snapshot: Task[] | null = null;
+    act(() => {
+      snapshot = result.current.moveTask(source.id, target.id, 'inside');
+    });
+    expect(snapshot).not.toBeNull();
+    expect(result.current.data.tasks.find((task) => task.id === source.id)).toMatchObject({
+      parentId: target.id,
+      tags: [],
+      dueDate: null,
+    });
+    expect(result.current.data.tasks.find((task) => task.id === sourceChild.id)?.parentId).toBe(
+      source.id,
+    );
+    expect(getSubtreeTasks(result.current.data.tasks, target.id).map((task) => task.id)).toEqual([
+      target.id,
+      targetChild.id,
+      source.id,
+      sourceChild.id,
+    ]);
+
+    // Undo restores the original parent, order, tags, due date, and timestamp.
+    act(() => {
+      expect(result.current.restoreTaskPlacements(snapshot as Task[])).toBe(true);
+    });
+    expect(result.current.data.tasks.find((task) => task.id === source.id)).toMatchObject({
+      parentId: null,
+      tags: ['work'],
+      dueDate: '2026-12-28',
+      order: originalSource.order,
+      updatedAt: originalSource.updatedAt,
+    });
+    expect(getSubtreeTasks(result.current.data.tasks, target.id).map((task) => task.id)).toEqual([
+      target.id,
+      targetChild.id,
+    ]);
+
+    // Dropping inside a subtask nests it at the next level.
+    act(() => {
+      snapshot = result.current.moveTask(source.id, targetChild.id, 'inside');
+    });
+    expect(snapshot).not.toBeNull();
+    expect(result.current.data.tasks.find((task) => task.id === source.id)?.parentId).toBe(
+      targetChild.id,
+    );
+    expect(getSubtreeTasks(result.current.data.tasks, target.id).map((task) => task.id)).toEqual([
+      target.id,
+      targetChild.id,
+      source.id,
+      sourceChild.id,
+    ]);
+
+    // Reorder root tasks before/after siblings; root-only fields survive.
+    act(() => {
+      result.current.restoreTaskPlacements(snapshot as Task[]);
+      snapshot = result.current.moveTask(source.id, target.id, 'before');
+    });
+    expect(snapshot).not.toBeNull();
+    const rootsAfter = result.current.data.tasks
+      .filter((task) => task.parentId === null)
+      .sort((a, b) => b.order - a.order)
+      .map((task) => task.id);
+    expect(rootsAfter).toEqual([third.id, source.id, target.id]);
+    expect(result.current.data.tasks.find((task) => task.id === source.id)).toMatchObject({
+      tags: ['work'],
+      dueDate: '2026-12-28',
+    });
+
+    // Outdent a subtask by dropping it before a root task.
+    act(() => {
+      snapshot = result.current.moveTask(sourceChild.id, target.id, 'before');
+    });
+    expect(snapshot).not.toBeNull();
+    expect(result.current.data.tasks.find((task) => task.id === sourceChild.id)).toMatchObject({
+      parentId: null,
+      tags: [],
+      dueDate: null,
+    });
+    expect(
+      result.current.data.tasks
+        .filter((task) => task.parentId === null)
+        .sort((a, b) => b.order - a.order)
+        .map((task) => task.id),
+    ).toEqual([third.id, source.id, sourceChild.id, target.id]);
+
+    // Cycles, self-drops, missing tasks, and completed targets are rejected.
+    expect(result.current.moveTask(target.id, targetChild.id, 'inside')).toBeNull();
+    expect(result.current.moveTask(source.id, source.id, 'inside')).toBeNull();
+    expect(result.current.moveTask(source.id, 'missing', 'inside')).toBeNull();
+    act(() => {
+      result.current.setTaskStatus(target.id, 'done');
+    });
+    expect(result.current.moveTask(source.id, target.id, 'inside')).toBeNull();
+  });
+
   it('deletes and restores a whole subtask subtree without duplicating tasks', async () => {
     const { result } = await setup();
     let parent!: Task;

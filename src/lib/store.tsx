@@ -11,7 +11,7 @@ import {
 import { appDataSchema } from './backup';
 import { BROADCAST_CHANNEL, LIMITS, MAX_SUBTASK_DEPTH } from './constants';
 import { isValidDateString } from './dates';
-import { getSubtreeIds, getSubtreeTasks, getTaskDepth } from './hierarchy';
+import { canMoveTask, getSubtreeIds, getSubtreeTasks, getTaskDepth } from './hierarchy';
 import { createId } from './ids';
 import { sanitizeData } from './selectors';
 import { createIndexedDbStorage, type StorageAdapter } from './storage';
@@ -21,6 +21,7 @@ import {
   type AppData,
   type Task,
   type TaskDraft,
+  type TaskDropPosition,
   type TaskPatch,
   type TaskStatus,
 } from '../types';
@@ -72,6 +73,10 @@ export interface TaskContextValue {
   restoreTaskStatuses(snapshot: Task[]): boolean;
   deleteTask(id: string): Task[] | null;
   restoreTasks(tasks: Task[]): boolean;
+  /** Moves a task (with its subtree) before/after a sibling or inside a new parent. Returns the changed original tasks for Undo, or null when the move is invalid/no-op. */
+  moveTask(taskId: string, targetId: string, position: TaskDropPosition): Task[] | null;
+  /** Restores hierarchy/order/root fields from a move snapshot without overwriting unrelated edits. */
+  restoreTaskPlacements(snapshot: Task[]): boolean;
   replaceData(data: AppData): void;
 }
 
@@ -418,6 +423,119 @@ export function TaskProvider({
     [mutate],
   );
 
+  const moveTask = useCallback(
+    (taskId: string, targetId: string, position: TaskDropPosition): Task[] | null => {
+      const previous = dataRef.current;
+      if (!canMoveTask(previous.tasks, taskId, targetId, position)) return null;
+
+      const task = previous.tasks.find((entry) => entry.id === taskId);
+      const target = previous.tasks.find((entry) => entry.id === targetId);
+      if (!task || !target) return null;
+
+      const destinationParentId = position === 'inside' ? targetId : target.parentId;
+      const now = new Date().toISOString();
+      const movedTask: Task = {
+        ...task,
+        parentId: destinationParentId,
+        tags: destinationParentId === null ? task.tags : [],
+        dueDate: destinationParentId === null ? task.dueDate : null,
+        updatedAt: now,
+      };
+
+      const destinationSiblings = previous.tasks
+        .filter((entry) => entry.parentId === destinationParentId && entry.id !== taskId)
+        .sort((a, b) => {
+          if (a.order !== b.order) {
+            // Root tasks sort highest first; subtasks sort lowest first.
+            return destinationParentId === null ? b.order - a.order : a.order - b.order;
+          }
+          const created = a.createdAt.localeCompare(b.createdAt);
+          if (created !== 0) return created;
+          return a.id.localeCompare(b.id);
+        });
+
+      let insertIndex = destinationSiblings.length;
+      if (position !== 'inside') {
+        const targetIndex = destinationSiblings.findIndex((entry) => entry.id === targetId);
+        if (targetIndex < 0) return null;
+        insertIndex = targetIndex + (position === 'after' ? 1 : 0);
+      }
+
+      const orderedSiblings = [
+        ...destinationSiblings.slice(0, insertIndex),
+        movedTask,
+        ...destinationSiblings.slice(insertIndex),
+      ];
+      const updates = new Map<string, Task>();
+      orderedSiblings.forEach((entry, index) => {
+        const order = destinationParentId === null ? orderedSiblings.length - index : index + 1;
+        if (entry.id === taskId) {
+          updates.set(entry.id, { ...movedTask, order });
+        } else if (entry.order !== order) {
+          updates.set(entry.id, { ...entry, order });
+        }
+      });
+
+      const snapshot: Task[] = [];
+      const tasks = previous.tasks.map((entry) => {
+        const updated = updates.get(entry.id);
+        if (
+          !updated ||
+          (updated.parentId === entry.parentId &&
+            updated.order === entry.order &&
+            updated.dueDate === entry.dueDate &&
+            updated.tags.length === entry.tags.length &&
+            updated.tags.every((tag, index) => tag === entry.tags[index]))
+        ) {
+          return entry;
+        }
+        snapshot.push(entry);
+        return updated;
+      });
+      if (snapshot.length === 0) return null;
+
+      mutate(() => ({ ...previous, tasks }));
+      return snapshot;
+    },
+    [mutate],
+  );
+
+  const restoreTaskPlacements = useCallback(
+    (snapshot: Task[]): boolean => {
+      const byId = new Map(snapshot.map((task) => [task.id, task]));
+      if (byId.size === 0) return false;
+      let changed = false;
+      mutate((prev) => {
+        const tasks = prev.tasks.map((task) => {
+          const original = byId.get(task.id);
+          if (!original) return task;
+          if (
+            task.parentId === original.parentId &&
+            task.order === original.order &&
+            task.dueDate === original.dueDate &&
+            task.updatedAt === original.updatedAt &&
+            task.tags.length === original.tags.length &&
+            task.tags.every((tag, index) => tag === original.tags[index])
+          ) {
+            return task;
+          }
+          changed = true;
+          return {
+            ...task,
+            parentId: original.parentId,
+            order: original.order,
+            tags: original.tags,
+            dueDate: original.dueDate,
+            updatedAt: original.updatedAt,
+          };
+        });
+        return changed ? { ...prev, tasks } : prev;
+      });
+      return changed;
+    },
+    [mutate],
+  );
+
   const replaceData = useCallback(
     (next: AppData) => {
       mutate(() => sanitizeData(next));
@@ -443,6 +561,8 @@ export function TaskProvider({
       restoreTaskStatuses,
       deleteTask,
       restoreTasks,
+      moveTask,
+      restoreTaskPlacements,
       replaceData,
     }),
     [
@@ -453,8 +573,10 @@ export function TaskProvider({
       dismissedStorageWarning,
       dismissStorageWarning,
       flushPersistence,
+      moveTask,
       ready,
       replaceData,
+      restoreTaskPlacements,
       restoreTaskStatuses,
       restoreTasks,
       setTaskStatus,

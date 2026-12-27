@@ -1216,6 +1216,119 @@ test.describe('Tasks UI', () => {
     await expect(reopenedRow.getByTestId('subtask-row')).toHaveCount(2);
   });
 
+  test('tasks can be dragged onto tasks and nested subtasks, reordered, and outdented without vertical lines', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    const input = page.getByLabel('Task title');
+    const subtaskInput = page.getByLabel('Subtask title');
+
+    await input.fill('Move me #work @today ');
+    await input.press('Control+Enter');
+    await subtaskInput.fill('Move child');
+    await subtaskInput.press('Enter');
+    await page.getByTestId('quick-add-subtask-mode').getByRole('button', { name: 'Done' }).click();
+    await input.fill('Drop target');
+    await input.press('Control+Enter');
+    await subtaskInput.fill('Target child');
+    await subtaskInput.press('Enter');
+    await page.getByTestId('quick-add-subtask-mode').getByRole('button', { name: 'Done' }).click();
+    await page.keyboard.press('Escape');
+
+    const moveRow = () => page.getByTestId('task-row').filter({ hasText: 'Move me' });
+    const targetRow = () => page.getByTestId('task-row').filter({ hasText: 'Drop target' });
+    const targetMain = () => targetRow().getByTestId('task-row-main');
+    const titleRow = (row: Locator, title: string) =>
+      row
+        .getByTestId('subtask-title')
+        .filter({ hasText: new RegExp(`^${title}$`) })
+        .locator('xpath=ancestor::li[@data-testid="subtask-row"][1]');
+
+    await expect(page.getByTestId('task-row')).toHaveCount(2);
+
+    // Subtask lists use Todoist-style indentation without vertical guide lines.
+    const rootSublist = targetRow().locator('ul[aria-label="Open subtasks for Drop target"]');
+    await expect(rootSublist).toHaveCSS('border-left-width', '0px');
+
+    // Drag a root task onto another root task -> becomes its subtask and Undo restores it.
+    const rootDragHandle = () =>
+      moveRow().getByTestId('task-row-main').getByTestId('drag-handle');
+    await moveRow().hover();
+    await rootDragHandle().dragTo(targetMain());
+    await expect(page.getByTestId('task-row')).toHaveCount(1);
+    await expect(targetRow().getByTestId('subtask-title')).toHaveText([
+      'Target child',
+      'Move me',
+      'Move child',
+    ]);
+    await expect(
+      page.getByRole('status').filter({ hasText: /Moved under "Drop target"/ }),
+    ).toContainText('due date and tags cleared');
+    await expect(page.getByTestId('drop-indicator')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Undo' }).last().click();
+    await expect(page.getByTestId('task-row')).toHaveCount(2);
+    await expect(moveRow()).toContainText('#work');
+    await expect(moveRow()).toContainText('Today');
+    await expect(targetRow().getByTestId('subtask-title')).toHaveText(['Target child']);
+
+    // Drag a root task onto another task's subtask -> nests it under that subtask.
+    await moveRow().hover();
+    const targetChildRow = titleRow(targetRow(), 'Target child');
+    await rootDragHandle().dragTo(targetChildRow.getByTestId('subtask-row-main'));
+    await expect(page.getByTestId('task-row')).toHaveCount(1);
+    await expect(targetRow().getByTestId('subtask-title')).toHaveText([
+      'Target child',
+      'Move me',
+      'Move child',
+    ]);
+    await expect(
+      page.getByRole('status').filter({ hasText: /Moved under "Target child"/ }),
+    ).toBeVisible();
+    const nestedList = targetChildRow.locator('ul[aria-label="Open subtasks for Target child"]');
+    await expect(nestedList).toHaveCSS('border-left-width', '0px');
+
+    // The nested hierarchy persists after reload.
+    await page.reload();
+    const reloadedTarget = page.getByTestId('task-row').filter({ hasText: 'Drop target' });
+    await expect(page.getByTestId('task-row')).toHaveCount(1);
+    await expect(reloadedTarget.getByTestId('subtask-title')).toHaveText([
+      'Target child',
+      'Move me',
+      'Move child',
+    ]);
+
+    // Drag a deeply nested subtask before a root task -> outdents it to the top level.
+    const nestedTargetChild = titleRow(reloadedTarget, 'Target child');
+    const nestedMoveChild = titleRow(reloadedTarget, 'Move child');
+    await nestedMoveChild.hover();
+    const targetBox = await reloadedTarget.getByTestId('task-row-main').boundingBox();
+    expect(targetBox).not.toBeNull();
+    await nestedMoveChild
+      .getByTestId('subtask-row-main')
+      .first()
+      .getByTestId('drag-handle')
+      .dragTo(reloadedTarget.getByTestId('task-row-main'), {
+        targetPosition: { x: 40, y: 1 },
+      });
+    await expect(page.getByTestId('task-row')).toHaveCount(2);
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Moved to top level' }),
+    ).toBeVisible();
+    const outdentedRow = page.getByTestId('task-row').filter({ hasText: 'Move child' });
+    await expect(outdentedRow).toBeVisible();
+    await expect(reloadedTarget.getByTestId('subtask-title')).toHaveText([
+      'Target child',
+      'Move me',
+    ]);
+    await expect(nestedTargetChild.getByTestId('subtask-row')).toHaveCount(1);
+    await expect(nestedTargetChild.getByTestId('subtask-title')).toHaveText([
+      'Target child',
+      'Move me',
+    ]);
+  });
+
   test('subtask deletion warning mentions steps and legacy version 1 backups migrate', async ({
     page,
   }) => {

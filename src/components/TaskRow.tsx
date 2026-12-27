@@ -3,6 +3,7 @@ import {
   AlignLeft,
   CalendarDays,
   Check,
+  GripVertical,
   ListPlus,
   ListTree,
   MoreHorizontal,
@@ -11,15 +12,35 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
+import type { DragEvent } from 'react';
 import { cn } from '../lib/cn';
 import { formatDueLabel } from '../lib/dates';
-import { getOpenSubtasks, getSubtaskProgress } from '../lib/hierarchy';
+import {
+  canMoveTask,
+  getOpenSubtasks,
+  getSubtaskProgress,
+} from '../lib/hierarchy';
 import { statusMenuLabel } from '../lib/task-status';
-import type { Task } from '../types';
+import type { Task, TaskDropPosition } from '../types';
 import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
 
-interface TaskRowProps {
+export interface TaskDropTarget {
+  taskId: string;
+  position: TaskDropPosition;
+}
+
+interface DragProps {
+  draggedTaskId: string | null;
+  dropTarget: TaskDropTarget | null;
+  onDragStart: (taskId: string) => void;
+  onDragEnd: () => void;
+  onDragHover: (targetId: string, position: TaskDropPosition) => void;
+  onDragCancel: () => void;
+  onDropTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
+}
+
+interface TaskRowProps extends DragProps {
   task: Task;
   allTasks: Task[];
   today: string;
@@ -31,9 +52,7 @@ interface TaskRowProps {
   onTagClick: (tag: string) => void;
 }
 
-const MAX_VISIBLE_TAGS = 3;
-
-interface SubtaskItemProps {
+interface SubtaskItemProps extends DragProps {
   task: Task;
   allTasks: Task[];
   onOpen: (task: Task) => void;
@@ -41,19 +60,162 @@ interface SubtaskItemProps {
   onQuickDelete: (task: Task) => void;
 }
 
+const MAX_VISIBLE_TAGS = 3;
+
+function dropPositionFromEvent(event: DragEvent<HTMLElement>): TaskDropPosition {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const offsetY = event.clientY - rect.top;
+  const edge = Math.min(8, rect.height * 0.25);
+  if (offsetY <= edge) return 'before';
+  if (offsetY >= rect.height - edge) return 'after';
+  return 'inside';
+}
+
+interface DragHandleProps {
+  task: Task;
+  small?: boolean;
+  canDrag: boolean;
+  hoverClass: string;
+  onDragStart: (taskId: string) => void;
+  onDragEnd: () => void;
+}
+
+/** Hover-revealed Todoist-style drag handle, tucked into the left gutter. */
+function DragHandle({
+  task,
+  small = false,
+  canDrag,
+  hoverClass,
+  onDragStart,
+  onDragEnd,
+}: DragHandleProps) {
+  if (!canDrag) return null;
+  return (
+    <button
+      type="button"
+      draggable
+      tabIndex={-1}
+      aria-label={`Drag to move "${task.title}"`}
+      title="Drag to move or nest"
+      data-testid="drag-handle"
+      data-task-id={task.id}
+      onDragStart={(event) => {
+        event.stopPropagation();
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', task.id);
+        const row = event.currentTarget.closest('[data-drag-row]');
+        if (row) event.dataTransfer.setDragImage(row, 24, 16);
+        onDragStart(task.id);
+      }}
+      onDragEnd={onDragEnd}
+      onClick={(event) => event.stopPropagation()}
+      className={cn(
+        'absolute top-0.5 -left-5 hidden h-6 w-5 cursor-grab items-center justify-center rounded border-0 bg-transparent p-0 text-faint opacity-0 transition-opacity hover:bg-hover hover:text-muted focus-visible:opacity-100 active:cursor-grabbing md:inline-flex',
+        hoverClass,
+      )}
+    >
+      <GripVertical size={small ? 13 : 15} aria-hidden="true" />
+    </button>
+  );
+}
+
 /** One nested task element; recurses into its own open subtasks. */
-function SubtaskItem({ task, allTasks, onOpen, onToggle, onQuickDelete }: SubtaskItemProps) {
+function SubtaskItem({
+  task,
+  allTasks,
+  onOpen,
+  onToggle,
+  onQuickDelete,
+  draggedTaskId,
+  dropTarget,
+  onDragStart,
+  onDragEnd,
+  onDragHover,
+  onDragCancel,
+  onDropTask,
+}: SubtaskItemProps) {
   const nestedProgress = getSubtaskProgress(allTasks, task.id);
   const children = getOpenSubtasks(allTasks, task.id);
   const hasDescription = task.description.trim().length > 0;
+  const activeDrop = dropTarget?.taskId === task.id ? dropTarget.position : null;
+  const isDragging = draggedTaskId === task.id;
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!draggedTaskId) return;
+    const position = dropPositionFromEvent(event);
+    if (!canMoveTask(allTasks, draggedTaskId, task.id, position)) {
+      event.dataTransfer.dropEffect = 'none';
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    onDragHover(task.id, position);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    if (activeDrop) onDragCancel();
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    if (!draggedTaskId) return;
+    const position = dropPositionFromEvent(event);
+    if (!canMoveTask(allTasks, draggedTaskId, task.id, position)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    onDropTask(draggedTaskId, task.id, position);
+  }
 
   return (
     <li
       data-testid="subtask-row"
       data-task-id={task.id}
       data-status={task.status}
+      data-dragging={isDragging ? 'true' : undefined}
+      className={cn(isDragging && 'opacity-50')}
     >
-      <div className="group/subtask flex items-start gap-2.5">
+      <div
+        data-drag-row
+        data-testid="subtask-row-main"
+        data-drop-position={activeDrop ?? undefined}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={cn(
+          'group/subtask relative flex items-start gap-2.5 rounded-md transition-colors',
+          activeDrop === 'inside' && 'bg-accent-soft ring-2 ring-accent/40',
+        )}
+      >
+        {activeDrop === 'before' && (
+          <span
+            data-testid="drop-indicator"
+            data-drop-position="before"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 -top-1 h-0.5 rounded-full bg-accent"
+          />
+        )}
+        {activeDrop === 'after' && (
+          <span
+            data-testid="drop-indicator"
+            data-drop-position="after"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 -bottom-1 h-0.5 rounded-full bg-accent"
+          />
+        )}
+        <DragHandle
+          task={task}
+          small
+          canDrag={task.status !== 'done'}
+          hoverClass="group-hover/subtask:opacity-100"
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+        />
         <TaskStatusButton
           small
           status={task.status}
@@ -119,7 +281,7 @@ function SubtaskItem({ task, allTasks, onOpen, onToggle, onQuickDelete }: Subtas
 
       {children.length > 0 && (
         <ul
-          className="mt-1.5 space-y-1.5 border-l-2 border-line pl-3"
+          className="mt-1.5 ml-[27px] space-y-1.5"
           aria-label={`Open subtasks for ${task.title}`}
         >
           {children.map((child) => (
@@ -130,6 +292,13 @@ function SubtaskItem({ task, allTasks, onOpen, onToggle, onQuickDelete }: Subtas
               onOpen={onOpen}
               onToggle={onToggle}
               onQuickDelete={onQuickDelete}
+              draggedTaskId={draggedTaskId}
+              dropTarget={dropTarget}
+              onDragStart={onDragStart}
+              onDragEnd={onDragEnd}
+              onDragHover={onDragHover}
+              onDragCancel={onDragCancel}
+              onDropTask={onDropTask}
             />
           ))}
         </ul>
@@ -148,6 +317,13 @@ export function TaskRow({
   onRequestDelete,
   onQuickDelete,
   onTagClick,
+  draggedTaskId,
+  dropTarget,
+  onDragStart,
+  onDragEnd,
+  onDragHover,
+  onDragCancel,
+  onDropTask,
 }: TaskRowProps) {
   const isDone = task.status === 'done';
   const overdue = !isDone && task.dueDate !== null && task.dueDate < today;
@@ -163,16 +339,83 @@ export function TaskRow({
     task.description.trim().length > 0 ||
     task.tags.length > 0 ||
     subtaskProgress.total > 0;
+  const activeDrop = dropTarget?.taskId === task.id ? dropTarget.position : null;
+  const isDragging = draggedTaskId === task.id;
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!draggedTaskId) return;
+    const position = dropPositionFromEvent(event);
+    if (!canMoveTask(allTasks, draggedTaskId, task.id, position)) {
+      event.dataTransfer.dropEffect = 'none';
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    onDragHover(task.id, position);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    if (activeDrop) onDragCancel();
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    if (!draggedTaskId) return;
+    const position = dropPositionFromEvent(event);
+    if (!canMoveTask(allTasks, draggedTaskId, task.id, position)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onDropTask(draggedTaskId, task.id, position);
+  }
 
   return (
     <div
-      className="relative -mx-2 rounded-lg border-b border-line px-2 py-3 transition-colors hover:bg-hover/70"
+      className={cn(
+        'relative -mx-2 rounded-lg border-b border-line px-2 py-3 transition-colors hover:bg-hover/70',
+        isDragging && 'opacity-50',
+      )}
       data-testid="task-row"
       data-task-id={task.id}
       data-status={task.status}
       data-completed={isDone ? 'true' : 'false'}
+      data-dragging={isDragging ? 'true' : undefined}
     >
-      <div className="group/row flex items-start gap-3">
+      <div
+        data-drag-row
+        data-testid="task-row-main"
+        data-drop-position={activeDrop ?? undefined}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={cn(
+          'group/row relative flex items-start gap-3 rounded-lg transition-colors',
+          activeDrop === 'inside' && 'bg-accent-soft ring-2 ring-accent/40',
+        )}
+      >
+        {activeDrop === 'before' && (
+          <span
+            data-testid="drop-indicator"
+            data-drop-position="before"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 -top-2 h-0.5 rounded-full bg-accent"
+          />
+        )}
+        {activeDrop === 'after' && (
+          <span
+            data-testid="drop-indicator"
+            data-drop-position="after"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 -bottom-2 h-0.5 rounded-full bg-accent"
+          />
+        )}
+        <DragHandle
+          task={task}
+          canDrag={!isDone}
+          hoverClass="group-hover/row:opacity-100"
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+        />
         <TaskStatusButton
           status={task.status}
           taskTitle={task.title}
@@ -335,7 +578,7 @@ export function TaskRow({
 
       {openSubtasks.length > 0 && (
         <ul
-          className="mt-2 ml-[31px] space-y-1.5 border-l-2 border-line pl-3"
+          className="mt-2 ml-[31px] space-y-2"
           aria-label={`Open subtasks for ${task.title}`}
         >
           {openSubtasks.map((subtask) => (
@@ -346,6 +589,13 @@ export function TaskRow({
               onOpen={onOpen}
               onToggle={onToggle}
               onQuickDelete={onQuickDelete}
+              draggedTaskId={draggedTaskId}
+              dropTarget={dropTarget}
+              onDragStart={onDragStart}
+              onDragEnd={onDragEnd}
+              onDragHover={onDragHover}
+              onDragCancel={onDragCancel}
+              onDropTask={onDropTask}
             />
           ))}
         </ul>

@@ -44,7 +44,7 @@ import { summarizeTags } from './lib/tags';
 import { nextTaskStatus } from './lib/task-status';
 import { useToast } from './lib/toast';
 import { useToday } from './lib/useToday';
-import type { AppData, Task, View } from './types';
+import type { AppData, Task, TaskDropPosition, View } from './types';
 
 const HIDDEN_SIDEBAR_CLASS = 'hidden md:block';
 
@@ -76,6 +76,8 @@ export default function App() {
     restoreTaskStatuses,
     deleteTask,
     restoreTasks,
+    moveTask,
+    restoreTaskPlacements,
     replaceData,
   } = useTasks();
   const { toast } = useToast();
@@ -245,6 +247,43 @@ export default function App() {
     setDeleteTaskTarget(null);
     deleteTaskWithUndo(target);
   }, [deleteTaskTarget, deleteTaskWithUndo]);
+
+  const handleMoveTask = useCallback(
+    (taskId: string, targetId: string, position: TaskDropPosition) => {
+      const task = data.tasks.find((entry) => entry.id === taskId);
+      const target = data.tasks.find((entry) => entry.id === targetId);
+      if (!task || !target) return;
+      const snapshot = moveTask(taskId, targetId, position);
+      if (!snapshot) return;
+
+      const destinationParentId = position === 'inside' ? targetId : target.parentId;
+      const destinationParent = destinationParentId
+        ? data.tasks.find((entry) => entry.id === destinationParentId)
+        : null;
+      let message: string;
+      if (destinationParentId === null) {
+        message = task.parentId === null ? 'Task reordered' : 'Moved to top level';
+      } else {
+        message = `Moved under "${destinationParent?.title ?? 'task'}"`;
+        if (
+          task.parentId === null &&
+          (task.dueDate !== null || task.tags.length > 0)
+        ) {
+          message += ' — due date and tags cleared';
+        }
+      }
+      toast({
+        message,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            restoreTaskPlacements(snapshot);
+          },
+        },
+      });
+    },
+    [data.tasks, moveTask, restoreTaskPlacements, toast],
+  );
 
   const handleTagClick = useCallback(
     (tag: string) => navigate({ kind: 'tag', tag }),
@@ -519,6 +558,7 @@ export default function App() {
               onQuickDeleteTask={handleQuickDeleteTask}
               onTagClick={handleTagClick}
               onOpenQuickAdd={openQuickAdd}
+              onMoveTask={handleMoveTask}
             />
           </div>
         </main>

@@ -44,3 +44,6 @@ export interface TaskDraft {
 }
 
 export type TaskPatch = Partial<Pick<Task, 'title' | 'description' | 'tags' | 'dueDate'>>;
+
+/** Where a dragged task should land relative to a drop target row. */
+export type TaskDropPosition = 'before' | 'after' | 'inside';

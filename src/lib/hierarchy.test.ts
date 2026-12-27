@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { MAX_SUBTASK_DEPTH } from './constants';
 import {
   canAddSubtask,
+  canMoveTask,
   getDescendantTasks,
   getDirectChildren,
   getOpenSubtasks,
   getSubtaskProgress,
+  getSubtreeHeight,
   getSubtreeIds,
   getSubtreeTasks,
   getTaskDepth,
@@ -124,6 +126,69 @@ describe('task hierarchy helpers', () => {
     }
     expect(canAddSubtask(tasks, `level-${MAX_SUBTASK_DEPTH}`)).toBe(false);
     expect(canAddSubtask(tasks, 'missing')).toBe(true);
+  });
+
+  it('validates drag-and-drop moves against cycles, done tasks, and depth limits', () => {
+    const tasks: Task[] = [
+      task('root-a'),
+      task('child-a', { parentId: 'root-a', order: 1 }),
+      task('grandchild-a', { parentId: 'child-a', order: 1 }),
+      task('root-b'),
+      task('sub-b', { parentId: 'root-b', order: 1 }),
+      task('doing-target', { status: 'doing' }),
+      task('done-task', { status: 'done', completedAt: NOW }),
+    ];
+
+    expect(getSubtreeHeight(tasks, 'root-a')).toBe(2);
+    expect(getSubtreeHeight(tasks, 'child-a')).toBe(1);
+    expect(getSubtreeHeight(tasks, 'grandchild-a')).toBe(0);
+    expect(getSubtreeHeight(tasks, 'root-b')).toBe(1);
+
+    // Root or subtask can be nested inside another root or subtask.
+    expect(canMoveTask(tasks, 'root-a', 'root-b', 'inside')).toBe(true);
+    expect(canMoveTask(tasks, 'root-a', 'sub-b', 'inside')).toBe(true);
+    expect(canMoveTask(tasks, 'sub-b', 'child-a', 'inside')).toBe(true);
+    // Reordering/outdenting as a sibling is allowed.
+    expect(canMoveTask(tasks, 'child-a', 'root-b', 'before')).toBe(true);
+    expect(canMoveTask(tasks, 'sub-b', 'root-a', 'after')).toBe(true);
+    expect(canMoveTask(tasks, 'root-a', 'root-b', 'after')).toBe(true);
+    // Self, descendant, and done tasks/targets are rejected.
+    expect(canMoveTask(tasks, 'root-a', 'root-a', 'inside')).toBe(false);
+    expect(canMoveTask(tasks, 'root-a', 'grandchild-a', 'inside')).toBe(false);
+    expect(canMoveTask(tasks, 'done-task', 'root-b', 'inside')).toBe(false);
+    expect(canMoveTask(tasks, 'root-b', 'done-task', 'inside')).toBe(false);
+    expect(canMoveTask(tasks, 'root-b', 'doing-target', 'inside')).toBe(true);
+    expect(canMoveTask(tasks, 'root-b', 'missing', 'inside')).toBe(false);
+    expect(canMoveTask(tasks, 'missing', 'root-b', 'inside')).toBe(false);
+
+    // A three-level subtree (height 2) cannot become a child of a depth-4 task.
+    const depthTasks: Task[] = [task('l0')];
+    for (let level = 1; level <= MAX_SUBTASK_DEPTH; level += 1) {
+      depthTasks.push(task(`l${level}`, { parentId: `l${level - 1}`, order: 1 }));
+    }
+    depthTasks.push(task('short', { parentId: 'l0', order: 2 }));
+    expect(canMoveTask(depthTasks, 'l4', 'l4', 'inside')).toBe(false);
+    expect(canMoveTask(depthTasks, 'l4', 'l5', 'inside')).toBe(false);
+    expect(canMoveTask(depthTasks, 'short', 'l4', 'inside')).toBe(true);
+    // Moving a deep chain under any subtask exceeds the max depth.
+    expect(canMoveTask(depthTasks, 'l0', 'l0', 'inside')).toBe(false);
+    expect(canMoveTask(depthTasks, 'l1', 'l2', 'inside')).toBe(false);
+    // A leaf can still become a sibling at the deepest existing level.
+    expect(canMoveTask(depthTasks, 'short', 'l5', 'before')).toBe(true);
+    const withChildren: Task[] = [
+      task('a'),
+      task('a1', { parentId: 'a', order: 1 }),
+      task('a2', { parentId: 'a1', order: 1 }),
+      task('b'),
+      task('l1', { parentId: 'b', order: 1 }),
+      task('l2', { parentId: 'l1', order: 1 }),
+      task('l3', { parentId: 'l2', order: 1 }),
+      task('l4', { parentId: 'l3', order: 1 }),
+      task('l5', { parentId: 'l4', order: 1 }),
+    ];
+    // 'a' has height 2, so under depth-3 'l3' the deepest node would be depth 6.
+    expect(canMoveTask(withChildren, 'a', 'l3', 'inside')).toBe(false);
+    expect(canMoveTask(withChildren, 'a', 'l2', 'inside')).toBe(true);
   });
 
   it('is defensive about cycles and missing parents', () => {

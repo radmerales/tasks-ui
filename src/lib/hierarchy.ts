@@ -1,6 +1,6 @@
 import { MAX_SUBTASK_DEPTH } from './constants';
 import { isTaskOpen } from './task-status';
-import type { Task } from '../types';
+import type { Task, TaskDropPosition } from '../types';
 
 export interface SubtaskProgress {
   total: number;
@@ -114,4 +114,42 @@ export function canAddSubtask(tasks: Task[], parentId: string): boolean {
 /** IDs of a task and all descendants. */
 export function getSubtreeIds(tasks: Task[], taskId: string): Set<string> {
   return new Set(getSubtreeTasks(tasks, taskId).map((task) => task.id));
+}
+
+
+/** Height of a task's subtree: a leaf is 0, a task with one level of children is 1. */
+export function getSubtreeHeight(tasks: Task[], taskId: string): number {
+  const rootDepth = getTaskDepth(tasks, taskId);
+  return getDescendantTasks(tasks, taskId).reduce(
+    (height, descendant) => Math.max(height, getTaskDepth(tasks, descendant.id) - rootDepth),
+    0,
+  );
+}
+
+/**
+ * Whether a task can be dropped relative to another task without creating a cycle,
+ * nesting below the maximum depth, or placing anything under a completed task.
+ */
+export function canMoveTask(
+  tasks: Task[],
+  taskId: string,
+  targetId: string,
+  position: TaskDropPosition,
+): boolean {
+  const task = tasks.find((entry) => entry.id === taskId);
+  const target = tasks.find((entry) => entry.id === targetId);
+  if (!task || !target) return false;
+  // Includes taskId === targetId and dropping a task into one of its own descendants.
+  if (getSubtreeIds(tasks, taskId).has(targetId)) return false;
+  if (task.status === 'done' || target.status === 'done') return false;
+
+  const destinationParentId = position === 'inside' ? target.id : target.parentId;
+  if (destinationParentId !== null) {
+    const parent = tasks.find((entry) => entry.id === destinationParentId);
+    if (!parent || parent.status === 'done') return false;
+  }
+
+  const destinationDepth =
+    destinationParentId === null ? 0 : getTaskDepth(tasks, destinationParentId) + 1;
+  return destinationDepth + getSubtreeHeight(tasks, taskId) <= MAX_SUBTASK_DEPTH;
 }

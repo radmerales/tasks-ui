@@ -6,7 +6,7 @@ import {
   Plus,
   Tag as TagIcon,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import {
   formatHeaderDate,
@@ -14,10 +14,10 @@ import {
   formatWeekdayDate,
 } from '../lib/dates';
 import { getTasksForView, groupTasksByDate, splitTodayTasks } from '../lib/selectors';
-import type { AppData, Task, View } from '../types';
+import type { AppData, Task, TaskDropPosition, View } from '../types';
 import { EmptyState } from './EmptyState';
 import { Kbd } from './Kbd';
-import { TaskRow } from './TaskRow';
+import { TaskRow, type TaskDropTarget } from './TaskRow';
 
 interface ViewHeaderProps {
   data: AppData;
@@ -153,7 +153,17 @@ function SectionHeader({ label, count, tone = 'default' }: SectionHeaderProps) {
   );
 }
 
-interface TaskRowsProps {
+interface TaskDragProps {
+  draggedTaskId: string | null;
+  dropTarget: TaskDropTarget | null;
+  onDragStartTask: (taskId: string) => void;
+  onDragEndTask: () => void;
+  onDragHoverTask: (targetId: string, position: TaskDropPosition) => void;
+  onDragCancelTask: () => void;
+  onDropTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
+}
+
+interface TaskRowsProps extends TaskDragProps {
   tasks: Task[];
   allTasks: Task[];
   today: string;
@@ -175,6 +185,13 @@ function TaskRows({
   onRequestDeleteTask,
   onQuickDeleteTask,
   onTagClick,
+  draggedTaskId,
+  dropTarget,
+  onDragStartTask,
+  onDragEndTask,
+  onDragHoverTask,
+  onDragCancelTask,
+  onDropTask,
 }: TaskRowsProps) {
   return (
     <div className="border-t border-line">
@@ -190,6 +207,13 @@ function TaskRows({
           onRequestDelete={onRequestDeleteTask}
           onQuickDelete={onQuickDeleteTask}
           onTagClick={onTagClick}
+          draggedTaskId={draggedTaskId}
+          dropTarget={dropTarget}
+          onDragStart={onDragStartTask}
+          onDragEnd={onDragEndTask}
+          onDragHover={onDragHoverTask}
+          onDragCancel={onDragCancelTask}
+          onDropTask={onDropTask}
         />
       ))}
     </div>
@@ -207,6 +231,7 @@ interface TaskViewContentProps {
   onQuickDeleteTask: (task: Task) => void;
   onTagClick: (tag: string) => void;
   onOpenQuickAdd: () => void;
+  onMoveTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
 }
 
 export function TaskViewContent({
@@ -220,8 +245,46 @@ export function TaskViewContent({
   onQuickDeleteTask,
   onTagClick,
   onOpenQuickAdd,
+  onMoveTask,
 }: TaskViewContentProps) {
   const tasks = getTasksForView(data, view, today);
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<TaskDropTarget | null>(null);
+
+  const handleDragStartTask = useCallback((taskId: string) => {
+    setDraggedTaskId(taskId);
+    setDropTarget(null);
+  }, []);
+
+  const handleDragEndTask = useCallback(() => {
+    setDraggedTaskId(null);
+    setDropTarget(null);
+  }, []);
+
+  const handleDragHoverTask = useCallback(
+    (targetId: string, position: TaskDropPosition) => {
+      setDropTarget((current) =>
+        current?.taskId === targetId && current.position === position
+          ? current
+          : { taskId: targetId, position },
+      );
+    },
+    [],
+  );
+
+  const handleDragCancelTask = useCallback(() => {
+    setDropTarget(null);
+  }, []);
+
+  const handleDropTask = useCallback(
+    (taskId: string, targetId: string, position: TaskDropPosition) => {
+      setDraggedTaskId(null);
+      setDropTarget(null);
+      onMoveTask(taskId, targetId, position);
+    },
+    [onMoveTask],
+  );
+
   const rowProps = {
     allTasks: data.tasks,
     today,
@@ -231,6 +294,13 @@ export function TaskViewContent({
     onRequestDeleteTask,
     onQuickDeleteTask,
     onTagClick,
+    draggedTaskId,
+    dropTarget,
+    onDragStartTask: handleDragStartTask,
+    onDragEndTask: handleDragEndTask,
+    onDragHoverTask: handleDragHoverTask,
+    onDragCancelTask: handleDragCancelTask,
+    onDropTask: handleDropTask,
   };
 
   function AddButton() {
