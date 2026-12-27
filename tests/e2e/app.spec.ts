@@ -660,6 +660,89 @@ test.describe('Tasks UI', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Task deleted' })).toBeVisible();
   });
 
+  test('hover quick delete works independently for a task and every nested subtask row', async ({
+    page,
+  }) => {
+    await openFresh(page);
+
+    // Create a root task with two inline subtasks, then nest one more step under Child one.
+    await page.keyboard.press('t');
+    const input = page.getByLabel('Task title');
+    await input.fill('Quick delete parent');
+    await input.press('Control+Enter');
+    const subtaskInput = page.getByLabel('Subtask title');
+    await subtaskInput.fill('Child one');
+    await subtaskInput.press('Enter');
+    await subtaskInput.fill('Child two');
+    await subtaskInput.press('Control+Enter');
+    await page.getByTestId('quick-add-subtask-mode').getByRole('button', { name: 'Done' }).click();
+    await page.keyboard.press('Escape');
+
+    const rootRow = page.getByTestId('task-row').filter({ hasText: 'Quick delete parent' });
+    const subtaskTitle = (title: string) =>
+      rootRow.getByTestId('subtask-title').filter({ hasText: new RegExp(`^${title}$`) });
+    const subtaskRow = (title: string) =>
+      subtaskTitle(title).locator('xpath=ancestor::li[@data-testid="subtask-row"][1]');
+
+    await subtaskTitle('Child one').click();
+    const subtaskDialog = page.getByRole('dialog', { name: 'Subtask details' });
+    await subtaskDialog.getByLabel('Add a subtask').fill('Nested child');
+    await subtaskDialog.getByLabel('Add a subtask').press('Enter');
+    await subtaskDialog.getByRole('button', { name: 'Close task details' }).click();
+    await expect(rootRow.getByTestId('subtask-title')).toHaveText([
+      'Child one',
+      'Nested child',
+      'Child two',
+    ]);
+
+    // Each row's delete button is hidden until that specific row is hovered.
+    const rootDelete = rootRow.getByTestId('quick-delete-task');
+    // `.first()` selects each row's own button rather than buttons in its nested descendants.
+    const childOneDelete = subtaskRow('Child one').getByTestId('quick-delete-subtask').first();
+    const nestedDelete = subtaskRow('Nested child').getByTestId('quick-delete-subtask').first();
+    const childTwoDelete = subtaskRow('Child two').getByTestId('quick-delete-subtask').first();
+    await expect(rootDelete).toHaveCSS('opacity', '0');
+    await rootRow.getByTestId('task-content').hover();
+    await expect(rootDelete).toHaveCSS('opacity', '1');
+
+    // Hovering a subtask row reveals only that subtask's delete button, not the parent's.
+    await subtaskRow('Child one').hover();
+    await expect(childOneDelete).toHaveCSS('opacity', '1');
+    await expect(rootDelete).toHaveCSS('opacity', '0');
+    await expect(childTwoDelete).toHaveCSS('opacity', '0');
+
+    // The deepest row has its own independent interaction and deletes only itself.
+    await subtaskRow('Nested child').hover();
+    await expect(nestedDelete).toHaveCSS('opacity', '1');
+    await expect(childTwoDelete).toHaveCSS('opacity', '0');
+    await nestedDelete.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(rootRow.getByTestId('subtask-title')).toHaveText(['Child one', 'Child two']);
+    await expect(page.getByRole('status').filter({ hasText: 'Subtask deleted' })).toBeVisible();
+
+    // Quick delete is immediate but offers Undo.
+    await page.getByRole('button', { name: 'Undo' }).last().click();
+    await expect(rootRow.getByTestId('subtask-title')).toHaveText([
+      'Child one',
+      'Nested child',
+      'Child two',
+    ]);
+
+    // Deleting Child one removes its own nested branch only; Child two stays untouched.
+    await subtaskRow('Child one').hover();
+    await childOneDelete.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(rootRow.getByTestId('subtask-title')).toHaveText(['Child two']);
+    await expect(rootRow).toBeVisible();
+
+    // Root quick delete removes the parent and remaining descendants.
+    await rootRow.getByTestId('task-content').hover();
+    await rootDelete.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('task-row')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: /^Task deleted/ })).toBeVisible();
+  });
+
   test('task deletion asks for confirmation and supports undo', async ({ page }) => {
     await openFresh(page);
     await page.keyboard.press('t');

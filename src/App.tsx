@@ -211,28 +211,42 @@ export default function App() {
     [data.tasks, restoreTaskStatuses, setTaskStatus, toast],
   );
 
+  const deleteTaskWithUndo = useCallback(
+    (target: Task) => {
+      const removed = deleteTask(target.id);
+      if (removed && removed.length > 0) {
+        toast({
+          message: target.parentId !== null ? 'Subtask deleted' : 'Task deleted',
+          action: {
+            label: 'Undo',
+            onClick: () => {
+              restoreTasks(removed);
+            },
+          },
+        });
+      }
+    },
+    [deleteTask, restoreTasks, toast],
+  );
+
   const handleRequestDeleteTask = useCallback((task: Task) => {
     setDetailTaskId(null);
     setDeleteTaskTarget(task);
   }, []);
 
+  const handleQuickDeleteTask = useCallback(
+    (task: Task) => {
+      deleteTaskWithUndo(task);
+    },
+    [deleteTaskWithUndo],
+  );
+
   const handleConfirmDeleteTask = useCallback(() => {
     if (!deleteTaskTarget) return;
     const target = deleteTaskTarget;
     setDeleteTaskTarget(null);
-    const removed = deleteTask(target.id);
-    if (removed && removed.length > 0) {
-      toast({
-        message: target.parentId !== null ? 'Subtask deleted' : 'Task deleted',
-        action: {
-          label: 'Undo',
-          onClick: () => {
-            restoreTasks(removed);
-          },
-        },
-      });
-    }
-  }, [deleteTask, deleteTaskTarget, restoreTasks, toast]);
+    deleteTaskWithUndo(target);
+  }, [deleteTaskTarget, deleteTaskWithUndo]);
 
   const handleTagClick = useCallback(
     (tag: string) => navigate({ kind: 'tag', tag }),
@@ -533,6 +547,7 @@ export default function App() {
               onAddSubtask={handleAddSubtask}
               onToggleTask={handleToggleTask}
               onRequestDeleteTask={handleRequestDeleteTask}
+              onQuickDeleteTask={handleQuickDeleteTask}
               onTagClick={handleTagClick}
               onOpenQuickAdd={openQuickAdd}
               onLoadSamples={handleLoadSamples}

@@ -27,6 +27,7 @@ interface TaskRowProps {
   onAddSubtask: (task: Task) => void;
   onToggle: (task: Task) => void;
   onRequestDelete: (task: Task) => void;
+  onQuickDelete: (task: Task) => void;
   onTagClick: (tag: string) => void;
 }
 
@@ -37,10 +38,11 @@ interface SubtaskItemProps {
   allTasks: Task[];
   onOpen: (task: Task) => void;
   onToggle: (task: Task) => void;
+  onQuickDelete: (task: Task) => void;
 }
 
 /** One nested task element; recurses into its own open subtasks. */
-function SubtaskItem({ task, allTasks, onOpen, onToggle }: SubtaskItemProps) {
+function SubtaskItem({ task, allTasks, onOpen, onToggle, onQuickDelete }: SubtaskItemProps) {
   const nestedProgress = getSubtaskProgress(allTasks, task.id);
   const children = getOpenSubtasks(allTasks, task.id);
   const hasDescription = task.description.trim().length > 0;
@@ -51,7 +53,7 @@ function SubtaskItem({ task, allTasks, onOpen, onToggle }: SubtaskItemProps) {
       data-task-id={task.id}
       data-status={task.status}
     >
-      <div className="flex items-start gap-2.5">
+      <div className="group/subtask flex items-start gap-2.5">
         <TaskStatusButton
           small
           status={task.status}
@@ -99,6 +101,20 @@ function SubtaskItem({ task, allTasks, onOpen, onToggle }: SubtaskItemProps) {
             </div>
           )}
         </div>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onQuickDelete(task);
+          }}
+          aria-label={`Quick delete subtask "${task.title}"`}
+          title="Delete subtask"
+          data-testid="quick-delete-subtask"
+          data-task-id={task.id}
+          className="icon-btn -mt-0.5 -mr-1 h-7 w-7 shrink-0 text-faint opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 group-hover/subtask:opacity-100 max-md:opacity-100"
+        >
+          <Trash2 size={14} aria-hidden="true" />
+        </button>
       </div>
 
       {children.length > 0 && (
@@ -113,6 +129,7 @@ function SubtaskItem({ task, allTasks, onOpen, onToggle }: SubtaskItemProps) {
               allTasks={allTasks}
               onOpen={onOpen}
               onToggle={onToggle}
+              onQuickDelete={onQuickDelete}
             />
           ))}
         </ul>
@@ -129,6 +146,7 @@ export function TaskRow({
   onAddSubtask,
   onToggle,
   onRequestDelete,
+  onQuickDelete,
   onTagClick,
 }: TaskRowProps) {
   const isDone = task.status === 'done';
@@ -148,25 +166,26 @@ export function TaskRow({
 
   return (
     <div
-      className="group/row relative -mx-2 flex items-start gap-3 rounded-lg border-b border-line px-2 py-3 transition-colors hover:bg-hover/70"
+      className="relative -mx-2 rounded-lg border-b border-line px-2 py-3 transition-colors hover:bg-hover/70"
       data-testid="task-row"
       data-task-id={task.id}
       data-status={task.status}
       data-completed={isDone ? 'true' : 'false'}
     >
-      <TaskStatusButton
-        status={task.status}
-        taskTitle={task.title}
-        onToggle={() => onToggle(task)}
-        testId="task-status"
-        className="mt-0.5"
-      />
+      <div className="group/row flex items-start gap-3">
+        <TaskStatusButton
+          status={task.status}
+          taskTitle={task.title}
+          onToggle={() => onToggle(task)}
+          testId="task-status"
+          className="mt-0.5"
+        />
 
-      <div
-        className="min-w-0 flex-1 cursor-pointer"
-        onClick={() => onOpen(task)}
-        data-testid="task-content"
-      >
+        <div
+          className="min-w-0 flex-1 cursor-pointer"
+          onClick={() => onOpen(task)}
+          data-testid="task-content"
+        >
         <button
           type="button"
           onClick={(event) => {
@@ -249,72 +268,88 @@ export function TaskRow({
           </div>
         )}
 
-        {openSubtasks.length > 0 && (
-          <ul
-            className="mt-2 space-y-1.5 border-l-2 border-line pl-3"
-            aria-label={`Open subtasks for ${task.title}`}
-          >
-            {openSubtasks.map((subtask) => (
-              <SubtaskItem
-                key={subtask.id}
-                task={subtask}
-                allTasks={allTasks}
-                onOpen={onOpen}
-                onToggle={onToggle}
-              />
-            ))}
-          </ul>
-        )}
+        </div>
+
+        <div className="-mt-0.5 -mr-1 flex shrink-0 items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => onQuickDelete(task)}
+          aria-label={`Quick delete task "${task.title}"`}
+          title="Delete task"
+          data-testid="quick-delete-task"
+          data-task-id={task.id}
+          className="icon-btn h-8 w-8 text-faint opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 group-hover/row:opacity-100 max-md:opacity-100"
+        >
+          <Trash2 size={16} aria-hidden="true" />
+        </button>
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger asChild>
+            <button
+              type="button"
+              className="icon-btn h-8 w-8 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"
+              aria-label={`More actions for "${task.title}"`}
+            >
+              <MoreHorizontal size={17} aria-hidden="true" />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              className="menu-content"
+              align="end"
+              sideOffset={4}
+              collisionPadding={12}
+            >
+              <DropdownMenu.Item className="menu-item" onSelect={() => onOpen(task)}>
+                <Pencil size={15} className="text-muted" aria-hidden="true" />
+                Edit task
+              </DropdownMenu.Item>
+              {!isDone && (
+                <DropdownMenu.Item className="menu-item" onSelect={() => onAddSubtask(task)}>
+                  <ListPlus size={15} className="text-muted" aria-hidden="true" />
+                  Add subtask
+                </DropdownMenu.Item>
+              )}
+              <DropdownMenu.Item className="menu-item" onSelect={() => onToggle(task)}>
+                {task.status === 'done' ? (
+                  <RotateCcw size={15} className="text-muted" aria-hidden="true" />
+                ) : task.status === 'doing' ? (
+                  <Check size={15} className="text-muted" aria-hidden="true" />
+                ) : (
+                  <Play size={15} className="text-muted" aria-hidden="true" />
+                )}
+                {statusMenuLabel(task.status)}
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="menu-separator" />
+              <DropdownMenu.Item
+                className="menu-item text-danger focus:bg-danger-soft"
+                onSelect={() => onRequestDelete(task)}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+                Delete task
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        </div>
       </div>
 
-      <DropdownMenu.Root modal={false}>
-        <DropdownMenu.Trigger asChild>
-          <button
-            type="button"
-            className="icon-btn -mt-0.5 -mr-1 h-8 w-8 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"
-            aria-label={`More actions for "${task.title}"`}
-          >
-            <MoreHorizontal size={17} aria-hidden="true" />
-          </button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            className="menu-content"
-            align="end"
-            sideOffset={4}
-            collisionPadding={12}
-          >
-            <DropdownMenu.Item className="menu-item" onSelect={() => onOpen(task)}>
-              <Pencil size={15} className="text-muted" aria-hidden="true" />
-              Edit task
-            </DropdownMenu.Item>
-            {!isDone && (
-              <DropdownMenu.Item className="menu-item" onSelect={() => onAddSubtask(task)}>
-                <ListPlus size={15} className="text-muted" aria-hidden="true" />
-                Add subtask
-              </DropdownMenu.Item>
-            )}
-            <DropdownMenu.Item className="menu-item" onSelect={() => onToggle(task)}>
-              {task.status === 'done' ? (
-                <RotateCcw size={15} className="text-muted" aria-hidden="true" />
-              ) : task.status === 'doing' ? (
-                <Check size={15} className="text-muted" aria-hidden="true" />
-              ) : (
-                <Play size={15} className="text-muted" aria-hidden="true" />
-              )}
-              {statusMenuLabel(task.status)}
-            </DropdownMenu.Item>
-            <DropdownMenu.Separator className="menu-separator" />
-            <DropdownMenu.Item
-              className="menu-item text-danger focus:bg-danger-soft"
-              onSelect={() => onRequestDelete(task)}
-            >
-              <Trash2 size={15} aria-hidden="true" />
-              Delete task
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      {openSubtasks.length > 0 && (
+        <ul
+          className="mt-2 ml-[31px] space-y-1.5 border-l-2 border-line pl-3"
+          aria-label={`Open subtasks for ${task.title}`}
+        >
+          {openSubtasks.map((subtask) => (
+            <SubtaskItem
+              key={subtask.id}
+              task={subtask}
+              allTasks={allTasks}
+              onOpen={onOpen}
+              onToggle={onToggle}
+              onQuickDelete={onQuickDelete}
+            />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

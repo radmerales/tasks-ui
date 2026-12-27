@@ -162,6 +162,7 @@ interface TaskRowsProps {
   onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task) => void;
   onRequestDeleteTask: (task: Task) => void;
+  onQuickDeleteTask: (task: Task) => void;
   onTagClick: (tag: string) => void;
 }
 
@@ -173,6 +174,7 @@ function TaskRows({
   onAddSubtask,
   onToggleTask,
   onRequestDeleteTask,
+  onQuickDeleteTask,
   onTagClick,
 }: TaskRowsProps) {
   return (
@@ -187,6 +189,7 @@ function TaskRows({
           onAddSubtask={onAddSubtask}
           onToggle={onToggleTask}
           onRequestDelete={onRequestDeleteTask}
+          onQuickDelete={onQuickDeleteTask}
           onTagClick={onTagClick}
         />
       ))}
@@ -202,6 +205,7 @@ interface TaskViewContentProps {
   onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task) => void;
   onRequestDeleteTask: (task: Task) => void;
+  onQuickDeleteTask: (task: Task) => void;
   onTagClick: (tag: string) => void;
   onOpenQuickAdd: () => void;
   onLoadSamples: () => void;
@@ -215,6 +219,7 @@ export function TaskViewContent({
   onAddSubtask,
   onToggleTask,
   onRequestDeleteTask,
+  onQuickDeleteTask,
   onTagClick,
   onOpenQuickAdd,
   onLoadSamples,
@@ -227,6 +232,7 @@ export function TaskViewContent({
     onAddSubtask,
     onToggleTask,
     onRequestDeleteTask,
+    onQuickDeleteTask,
     onTagClick,
   };
 
