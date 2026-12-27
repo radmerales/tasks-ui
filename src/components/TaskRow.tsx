@@ -188,7 +188,7 @@ function SubtaskItem({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'group/subtask relative flex items-start gap-2.5 rounded-md transition-colors',
+          'group/subtask relative flex items-start gap-2.5 transition-colors',
           activeDrop === 'inside' && 'bg-accent-soft ring-2 ring-accent/40',
         )}
       >
@@ -372,7 +372,7 @@ export function TaskRow({
   return (
     <div
       className={cn(
-        'relative -mx-2 rounded-lg border-b border-line px-2 py-3 transition-colors hover:bg-hover/70',
+        'relative -mx-2 border-b border-line px-2 py-3 transition-colors hover:bg-hover/70',
         isDragging && 'opacity-50',
       )}
       data-testid="task-row"
@@ -389,7 +389,7 @@ export function TaskRow({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'group/row relative flex items-start gap-3 rounded-lg transition-colors',
+          'group/row relative flex items-start gap-3 transition-colors',
           activeDrop === 'inside' && 'bg-accent-soft ring-2 ring-accent/40',
         )}
       >
