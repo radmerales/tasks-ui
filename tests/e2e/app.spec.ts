@@ -384,7 +384,7 @@ test.describe('Tasks UI', () => {
     await expect(todoRow.getByTestId('task-status').getByTestId('status-doing-fill')).toHaveCount(0);
   });
 
-  test('task details edit fields, validate tags, and generate a Google Calendar link', async ({
+  test('task details edit fields and validate tags without calendar integration', async ({
     page,
   }) => {
     await openFresh(page);
@@ -423,19 +423,9 @@ test.describe('Tasks UI', () => {
     await expect(dialog.getByLabel('Tag preview').getByText('#errands')).toBeVisible();
     await expect(dialog.getByLabel('Tag preview').getByText('#home')).toBeVisible();
 
-    const calendarLink = dialog.getByTestId('google-calendar-link');
-    const href = await calendarLink.getAttribute('href');
-    expect(href).toBeTruthy();
-    const url = new URL(href as string);
-    expect(url.origin).toBe('https://calendar.google.com');
-    expect(url.searchParams.get('dates')).toBe('20270615/20270616');
-    expect(url.searchParams.get('text')).toBe('Buy weekly groceries');
-    expect(url.searchParams.get('details')).toContain('Milk, eggs, spinach, and coffee.');
-    expect(url.searchParams.get('details')).toContain('#errands #home');
-    await expect(calendarLink).toHaveAttribute('target', '_blank');
-    expect(await calendarLink.getAttribute('rel')).toContain('noopener');
-    expect(await calendarLink.getAttribute('rel')).toContain('noreferrer');
-    // Calendar export (.ics) is not offered anywhere in task details.
+    // No external calendar integration or export is offered in task details.
+    await expect(dialog.getByRole('link', { name: /calendar/i })).toHaveCount(0);
+    await expect(dialog.locator('a[href*="calendar.google.com"]')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: /Download \.ics/ })).toHaveCount(0);
 
     // The only clear control is an X button positioned inside the due date field.
@@ -458,11 +448,10 @@ test.describe('Tasks UI', () => {
     await expect(dueInput).toHaveValue('');
     await expect(clearDue).toHaveCount(0);
     await expect(dueInput).toBeFocused();
-    await expect(calendarLink).toHaveCount(0);
 
     await dueInput.fill('2027-06-15');
     await expect(clearDue).toBeVisible();
-    await expect(calendarLink).toBeVisible();
+    await expect(dialog.getByRole('link', { name: /calendar/i })).toHaveCount(0);
 
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await expect(dialog).toHaveCount(0);
@@ -652,17 +641,35 @@ test.describe('Tasks UI', () => {
     ).toBeVisible();
   });
 
-  test('calendar export is removed from the data menu and command panel', async ({ page }) => {
+  test('calendar integration and export are removed everywhere', async ({ page }) => {
     await openFresh(page);
-    await openDataMenu(page);
-    await expect(page.getByRole('menuitem', { name: 'Export backup (.json)' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Import backup' })).toBeVisible();
-    // No calendar export entry in the data menu.
+    await loadSamples(page);
+
+    // Dated task details have no external calendar link or event action.
+    await page.getByRole('button', { name: 'Buy groceries', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Task details' });
+    await expect(dialog.getByTestId('google-calendar-link')).toHaveCount(0);
+    await expect(dialog.getByRole('link', { name: /calendar/i })).toHaveCount(0);
+    await expect(dialog.locator('a[href*="calendar.google.com"]')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close task details' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Dated task action menus have no calendar entry.
+    await page.getByRole('button', { name: 'More actions for "Buy groceries"' }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
     await expect(page.getByRole('menuitem', { name: /calendar|\.ics/i })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
 
-    // No calendar export command in the command panel.
+    // No calendar integration or export entry in the data menu.
+    await openDataMenu(page);
+    await expect(page.getByRole('menuitem', { name: 'Export backup (.json)' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Import backup' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /calendar|\.ics/i })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+
+    // No calendar command in the command panel.
     await page.keyboard.press('/');
     await page.getByTestId('command-input').fill('calendar');
     await expect(page.getByText('No matching commands')).toBeVisible();

@@ -2,7 +2,6 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   AlignLeft,
   CalendarDays,
-  CalendarPlus,
   Check,
   List as ListIcon,
   ListPlus,
@@ -13,7 +12,6 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { buildGoogleCalendarUrl } from '../lib/calendar';
 import { cn } from '../lib/cn';
 import { formatDueLabel } from '../lib/dates';
 import { getOpenSubtasks, getSubtaskProgress } from '../lib/hierarchy';
@@ -154,12 +152,6 @@ export function TaskRow({
     task.description.trim().length > 0 ||
     task.tags.length > 0 ||
     subtaskProgress.total > 0;
-
-  function handleAddToCalendar() {
-    if (!task.dueDate) return;
-    const url = buildGoogleCalendarUrl(task);
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
 
   return (
     <div
@@ -314,12 +306,6 @@ export function TaskRow({
               <DropdownMenu.Item className="menu-item" onSelect={() => onAddSubtask(task)}>
                 <ListPlus size={15} className="text-muted" aria-hidden="true" />
                 Add subtask
-              </DropdownMenu.Item>
-            )}
-            {task.dueDate && !isDone && (
-              <DropdownMenu.Item className="menu-item" onSelect={handleAddToCalendar}>
-                <CalendarPlus size={15} className="text-muted" aria-hidden="true" />
-                Add to Google Calendar
               </DropdownMenu.Item>
             )}
             <DropdownMenu.Item className="menu-item" onSelect={() => onToggle(task)}>

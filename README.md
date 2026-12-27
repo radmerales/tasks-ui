@@ -1,6 +1,6 @@
 # Tasks UI
 
-A minimal, local-first task manager with a Todoist-inspired interface. No account, no backend, no Google sign-in — just open the page and start planning.
+A minimal, local-first task manager with a Todoist-inspired interface. No account, no backend, no calendar integration — just open the page and start planning.
 
 [![Test and deploy](https://github.com/radmerales/tasks-ui/actions/workflows/deploy.yml/badge.svg)](https://github.com/radmerales/tasks-ui/actions/workflows/deploy.yml)
 [![Live site](https://img.shields.io/badge/live-radmerales.github.io%2Ftasks--ui-c0392b)](https://radmerales.github.io/tasks-ui/)
@@ -19,11 +19,10 @@ Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and
 - **Command panel with `/`** — search every action: add a task, jump to any view/list/tag, export or import backups, and view shortcuts. Full keyboard navigation with arrow keys, `Home`/`End`, `Enter`, and `Esc`.
 - **Todoist-inspired views** — Inbox, Today (with an Overdue section), Upcoming grouped by day, Completed, custom lists, and tag filters.
 - **Three task states** — click a task's status circle to cycle **To do → Doing → Done → To do**. To do is an empty circle, Doing is a half-filled circle, and Done is a filled circle with a check. Doing tasks stay in Inbox, Today, Upcoming, lists, and tags and count as open. The task menu offers the same next step explicitly (**Start task**, **Complete task**, **Mark as to do**).
-- **Task management** — create, edit, complete with undo, and delete with confirmation and undo. Clicking a task opens a centered **task details pop-up** (not a side panel) with title, description, due date, list, tags, subtasks, and an optional Add to Google Calendar link; the pop-up body scrolls while its header and footer stay in place.
+- **Task management** — create, edit, complete with undo, and delete with confirmation and undo. Clicking a task opens a centered **task details pop-up** (not a side panel) with title, description, due date, list, tags, and subtasks; the pop-up body scrolls while its header and footer stay in place.
 - **Subtasks are real task elements** — every subtask is stored as its own task with a `parentId`, its own title, description, three-state status circle, and its own nested subtasks (up to 5 levels below the root). Add a subtask from Task details or a root task's **Add subtask** menu action; it is saved immediately as its own task element. Open subtasks render as nested rows under their ancestors, with progress counts that include every descendant. Clicking a nested subtask opens its own **Subtask details** pop-up showing its parent context, where you can rename it, add notes, add more subtasks, cycle child statuses, or delete it. In an **Add a subtask** input, `Enter` nests the new subtask under the task currently open, while `Ctrl/⌘+Enter` creates another subtask of the top-level main task instead: from inside a subtask pop-up it moves into that new sibling rather than creating a child of the current subtask. Subtasks inherit their parent's list, moving a root task moves its whole branch, and subtasks do not carry separate due dates or tags. Completing a task (To do → Doing → Done) leaves descendants alone when entering Doing, checks off every descendant when entering Done, and resets the branch to To do when reopened; Undo restores the exact status of every task in the subtree.
 - **Lists** — create, rename, and delete lists. Deleting a list moves its tasks to Inbox instead of deleting them.
 - **Tags with `#`** — normalized case-insensitively, validated, clickable from any task, and summarized in the sidebar.
-- **Google Calendar link without an account** — add a dated root task to Google Calendar with a prefilled all-day event link. There is no calendar export or `.ics` functionality.
 - **Local backups** — export everything as version 2 JSON (tasks, nested task elements, lists) and import it back with strict validation and a replacement preview. Older version 1 backups with embedded subtasks and legacy `completed` booleans migrate automatically.
 - **Local-first and responsive** — IndexedDB persistence, multi-tab sync via `BroadcastChannel`, a mobile drawer and quick-add controls, reduced-motion support, and WCAG A/AA automation checks.
 
@@ -59,16 +58,15 @@ Quick add pre-fills sensible defaults for the view you are in, and every chip ca
 | Tag filter | Inbox | none | active tag |
 | Completed | Opens Inbox first | none | — |
 
-## Google Calendar link
+## Calendars and dates
 
-Tasks UI deliberately has no OAuth, Google account connection, or calendar export. The only calendar feature is a one-way template link:
+Due dates and the built-in Calendar view are entirely local to Tasks UI. The app does not connect to, send events to, or export into any external calendar service:
 
-- **Add to Google Calendar** appears in Task details for a dated root task. It opens `calendar.google.com` with an all-day event prefilled from the task title, due date, description, and tags. Google asks you to save it; Tasks UI never talks to Google's API.
-- **One-way only.** Editing or deleting an event in your calendar does not change the task, and changing a task does not update an event you already added.
-- **No calendar export.** There is no `.ics` download, no bulk calendar export, and no calendar export entry in the data menu or command panel.
-- **No API event editing.** Google Calendar's API requires per-user OAuth to write events. Any anonymous "edit calendar" link would expose calendar control, so it is not supported.
+- No "Add to calendar" links or menu actions.
+- No Google Calendar, Outlook Calendar, Apple Calendar, or other calendar integration.
+- No `.ics` download, bulk calendar export, or calendar export command.
 
-> Google Calendar is a trademark of Google LLC. Tasks UI is an independent project and is not affiliated with Google or Doist (Todoist).
+> Todoist is a trademark of Doist. Tasks UI is an independent project and is not affiliated with Doist.
 
 ## Your data
 
@@ -80,7 +78,7 @@ Tasks UI deliberately has no OAuth, Google account connection, or calendar expor
 
 ### Privacy and security
 
-There is no backend, login, token, API key, analytics, external font, or third-party runtime request. All code and icons are bundled from this repository. A strict Content Security Policy (including `connect-src 'none'`) is injected into production HTML, external calendar links are generated from a fixed URL and opened with `noopener noreferrer`, and imported content is validated with strict schemas before it is rendered as plain text.
+There is no backend, login, token, API key, analytics, external font, calendar integration, or third-party runtime request. All code and icons are bundled from this repository. A strict Content Security Policy (including `connect-src 'none'`) is injected into production HTML, and imported content is validated with strict schemas before it is rendered as plain text.
 
 See [SECURITY.md](SECURITY.md) for the full security model and limitations (including GitHub Pages header limitations).
 
@@ -104,7 +102,6 @@ src/
     store.tsx             TaskProvider, mutations, IndexedDB persistence, tab sync
     storage.ts            IndexedDB + in-memory adapters
     backup.ts             v1/v2 JSON export/import, legacy subtask flattening
-    calendar.ts           Google Calendar template link builder
     dates.ts              local date-only helpers (no timezone drift)
     hierarchy.ts          nested task navigation, subtrees, depth, and progress
     quick-add.ts          inline pill editor segments and tag suggestion ranking

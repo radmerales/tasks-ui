@@ -1,9 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  CalendarPlus,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   ListTree,
   Plus,
   Tag as TagIcon,
@@ -11,7 +9,6 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { buildGoogleCalendarUrl } from '../lib/calendar';
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
 import {
@@ -136,18 +133,6 @@ export function TaskDetail({
       handleAddSubtask(inMainTask);
     }
   }
-
-  const previewTask = {
-    ...task,
-    title: title.trim() || task.title,
-    description,
-    tags: parsedTags.tags,
-    dueDate: hasValidDueDate ? dueDate : null,
-    listId: lists.some((list) => list.id === listId) ? listId : task.listId,
-  };
-
-  const googleCalendarUrl =
-    !isSubtask && hasValidDueDate ? buildGoogleCalendarUrl(previewTask) : null;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -522,40 +507,6 @@ export function TaskDetail({
                   </p>
                 )}
               </section>
-
-              {googleCalendarUrl && (
-                <section
-                  aria-labelledby="calendar-section-title"
-                  className="rounded-xl border border-line bg-sidebar p-4"
-                >
-                  <h3
-                    id="calendar-section-title"
-                    className="text-[11px] font-semibold tracking-wide text-faint uppercase"
-                  >
-                    Calendar
-                  </h3>
-                  <p className="mt-1.5 text-xs leading-5 text-muted">
-                    Open Google Calendar with this task prefilled as an all-day event.
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <a
-                      href={googleCalendarUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-secondary px-3 py-2 text-xs"
-                      data-testid="google-calendar-link"
-                    >
-                      <CalendarPlus size={14} className="text-accent" aria-hidden="true" />
-                      Add to Google Calendar
-                      <ExternalLink size={12} className="text-faint" aria-hidden="true" />
-                    </a>
-                  </div>
-                  <p className="mt-2.5 text-[11px] leading-4 text-faint">
-                    This link is one-way. Editing or deleting the event later won't change this
-                    task.
-                  </p>
-                </section>
-              )}
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-4">
