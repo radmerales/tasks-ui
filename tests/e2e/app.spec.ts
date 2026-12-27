@@ -35,11 +35,14 @@ test.describe('Tasks UI', () => {
 
     const input = page.getByLabel('Task title');
     await expect(input).toBeFocused();
-    await input.fill('Email Sam about launch #Work #urgent #work');
+    await input.fill('Email Sam about launch #Work #urgent #work ');
 
     const quickAdd = page.getByTestId('quick-add');
+    const editor = quickAdd.getByTestId('quick-add-editor');
+    await expect(editor.getByText('Email Sam about launch', { exact: false })).toBeVisible();
     await expect(quickAdd.getByRole('button', { name: 'Remove tag #work' })).toBeVisible();
     await expect(quickAdd.getByRole('button', { name: 'Remove tag #urgent' })).toBeVisible();
+    await expect(quickAdd.getByRole('button', { name: 'Remove tag #work' })).toHaveCount(1);
 
     await page.keyboard.press('Enter');
     const rows = page.getByTestId('task-row');
@@ -55,14 +58,20 @@ test.describe('Tasks UI', () => {
     await expect(rows.first().getByText('#urgent', { exact: true })).toBeVisible();
 
     // Quick add stays open for consecutive entry and ignores t// while typing.
+    // Spaces commit words inline, so the pending input holds only the current word.
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('');
     await input.fill('Buy milk');
+    await expect(editor.getByText('Buy', { exact: false })).toBeVisible();
+    await expect(input).toHaveValue('milk');
     await page.keyboard.press('/');
-    await expect(input).toHaveValue('Buy milk/');
-    await input.fill('Buy milk');
+    await expect(input).toHaveValue('milk/');
+    await expect(page.getByRole('dialog', { name: 'Command panel' })).toHaveCount(0);
+    await page.keyboard.press('Backspace');
+    await expect(input).toHaveValue('milk');
     await page.keyboard.press('Enter');
     await expect(rows).toHaveCount(2);
+    await expect(page.getByTestId('task-row').filter({ hasText: 'Buy milk' })).toBeVisible();
     await expect(page.getByTestId('sidebar')).toContainText('2');
 
     await page.keyboard.press('Escape');
@@ -94,12 +103,95 @@ test.describe('Tasks UI', () => {
     await expect(page.getByRole('alert')).toHaveText('Add a title for your task.');
     await expect(page.getByTestId('task-row')).toHaveCount(0);
 
-    await input.fill('Draft proposal #Client');
-    await page.getByRole('button', { name: 'Remove tag #client' }).click();
-    await expect(input).toHaveValue('Draft proposal');
+    await input.fill('Draft proposal #Client ');
+    const editor = page.getByTestId('quick-add-editor');
+    await expect(editor.getByRole('button', { name: 'Remove tag #client' })).toBeVisible();
+    await editor.getByRole('button', { name: 'Remove tag #client' }).click();
+    await expect(editor.getByRole('button', { name: 'Remove tag #client' })).toHaveCount(0);
+    await expect(input).toHaveValue('');
+    await expect(editor).toContainText('Draft proposal');
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('task-row')).toHaveCount(1);
+    await expect(page.getByTestId('task-row')).toContainText('Draft proposal');
     await expect(page.getByTestId('nav-tag-client')).toHaveCount(0);
+  });
+
+  test('quick add formats hashtags into inline pills and offers keyboard-driven tag suggestions', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await loadSamples(page);
+    await page.keyboard.press('t');
+
+    const input = page.getByLabel('Task title');
+    const quickAdd = page.getByTestId('quick-add');
+    const editor = quickAdd.getByTestId('quick-add-editor');
+    const suggestions = page.getByTestId('tag-suggestions');
+    const listbox = page.getByRole('listbox', { name: 'Tag suggestions' });
+
+    // Typing # opens suggestions from existing tags (prefix matches first).
+    await input.pressSequentially('Prepare notes #w');
+    await expect(suggestions).toBeVisible();
+    await expect(listbox).toBeVisible();
+    const options = suggestions.getByRole('option');
+    await expect(options).toHaveCount(2);
+    await expect(options.nth(0)).toContainText('#work');
+    await expect(options.nth(1)).toContainText('#weekend');
+    await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect(input).toHaveAttribute('aria-expanded', 'true');
+    await expect(input).toHaveAttribute('aria-activedescendant', 'quick-add-tag-option-0');
+
+    // Tab and Shift+Tab cycle through suggestions without moving focus.
+    await page.keyboard.press('Tab');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Shift+Tab');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(input).toBeFocused();
+
+    // Arrow keys also cycle through suggestions in both directions.
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowUp');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+
+    // Enter commits the highlighted suggestion as an inline pill, not the task.
+    await page.keyboard.press('Enter');
+    await expect(suggestions).toBeHidden();
+    await expect(quickAdd).toBeVisible();
+    await expect(editor.getByRole('button', { name: 'Remove tag #work' })).toBeVisible();
+    await expect(input).toHaveValue('');
+    await expect(input).toBeFocused();
+    await expect(page.getByTestId('task-row')).toHaveCount(3);
+
+    // Space ends suggestions, turns the typed hashtag into a pill, and adds a space so
+    // the next word stays separated in the title.
+    await input.pressSequentially('#per');
+    await expect(suggestions).toBeVisible();
+    await expect(options).toHaveCount(1);
+    await expect(options.first()).toContainText('#personal');
+    await page.keyboard.press('Space');
+    await expect(suggestions).toBeHidden();
+    await expect(editor.getByRole('button', { name: 'Remove tag #per' })).toBeVisible();
+    await expect(input).toHaveValue('');
+    await input.pressSequentially('follow up');
+    await expect(input).toHaveValue('up');
+
+    await page.keyboard.press('Enter');
+    await expect(quickAdd).toBeVisible();
+    const createdRow = page.getByTestId('task-row').filter({ hasText: 'Prepare notes follow up' });
+    await expect(createdRow).toBeVisible();
+    await expect(
+      createdRow.getByRole('button', { name: 'Prepare notes follow up', exact: true }),
+    ).toBeVisible();
+    await expect(createdRow.getByText('#work', { exact: true })).toBeVisible();
+    await expect(createdRow.getByText('#per', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('nav-tag-per')).toBeVisible();
+    await expect(editor.getByRole('button', { name: /Remove tag/ })).toHaveCount(0);
   });
 
   test('/ opens the command panel with keyboard navigation and runs commands', async ({ page }) => {
@@ -184,7 +276,7 @@ test.describe('Tasks UI', () => {
 
     // Add a new task directly in Today; it gets the Today due date and active context.
     await page.keyboard.press('t');
-    await page.getByLabel('Task title').fill('Pay rent #Finance');
+    await page.getByLabel('Task title').fill('Pay rent #Finance ');
     await expect(page.getByTestId('quick-add').getByRole('button', { name: 'Remove tag #finance' })).toBeVisible();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('task-row')).toHaveCount(4);
@@ -580,7 +672,7 @@ test.describe('Tasks UI', () => {
     await page.getByRole('menuitem', { name: 'Work' }).click();
     await expect(page.getByRole('button', { name: 'List: Work' })).toBeVisible();
 
-    await input.fill('Send status update #Work');
+    await input.fill('Send status update #Work ');
     await page.keyboard.press('Enter');
     await expect(
       page.getByRole('status').filter({ hasText: "Task added to Work. It isn't visible in this view." }),
@@ -852,7 +944,12 @@ test.describe('Tasks UI', () => {
 
     await page.keyboard.press('t');
     await check('Quick Add');
+    await page.getByLabel('Task title').fill('Plan #w');
+    await expect(page.getByTestId('tag-suggestions')).toBeVisible();
+    await check('Quick Add with tag suggestions');
     await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('quick-add')).toHaveCount(0);
 
     await page.keyboard.press('/');
     await check('Command panel');

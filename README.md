@@ -15,7 +15,7 @@ Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and
 
 ## Features
 
-- **Quick add with `t`** — add a task in seconds. Type `#tags` inline (for example `Email Sam about launch #work #urgent`); tags become colored chips and are removed from the title. Set a list and due date from the same row, and press `Enter` repeatedly to add several tasks in a row.
+- **Quick add with `t`** — add a task in seconds. Hashtags auto-format inline into removable tag pills as you type (for example `Email Sam about launch #work #urgent`), and are left out of the task title. Typing `#` shows suggestions from your existing tags, ordered by usage. Cycle them with `↑`/`↓`, `Tab`, or `Shift+Tab`; press `Enter` to turn the highlighted suggestion into a pill without adding the task yet; press `Space` to end suggestions, commit the typed hashtag as a pill, and add a space. With no suggestion open, `Enter` adds the task and keeps quick add open for consecutive entry. `Backspace` at the start of the input removes the last pill or character. Set a list and due date from the same row.
 - **Command panel with `/`** — search every action: add a task, jump to any view/list/tag, export backups or calendars, and view shortcuts. Full keyboard navigation with arrow keys, `Home`/`End`, `Enter`, and `Esc`.
 - **Todoist-inspired views** — Inbox, Today (with an Overdue section), Upcoming grouped by day, Completed, custom lists, and tag filters.
 - **Three task states** — click a task's status circle to cycle **To do → Doing → Done → To do**. To do is an empty circle, Doing is a half-filled circle, and Done is a filled circle with a check. Doing tasks stay in Inbox, Today, Upcoming, lists, and tags, count as open, and appear in calendar exports. The task menu offers the same next step explicitly (**Start task**, **Complete task**, **Mark as to do**).
@@ -33,10 +33,14 @@ Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and
 | --- | --- |
 | `t` | Open quick add for the current view |
 | `/` | Open the command panel |
-| `Enter` | Add the task or run the highlighted command |
-| `↑` / `↓` | Move through command panel results |
+| `#` in quick add | Show tag suggestions for the hashtag being typed |
+| `↑` / `↓` | Cycle tag suggestions when open; otherwise move through command panel results |
+| `Tab` / `Shift+Tab` | Cycle forward/backward through open tag suggestions without leaving the quick add input |
+| `Enter` | Select the highlighted tag suggestion (without adding the task); otherwise add the task or run the highlighted command |
+| `Space` | End tag suggestions, format the typed hashtag as a pill, and add a space after it |
+| `Backspace` in an empty quick add input | Remove the last tag pill or committed character |
 | `Home` / `End` | Jump to the first or last command result |
-| `Esc` | Close quick add, the command panel, a menu, or a dialog |
+| `Esc` | Dismiss tag suggestions first; otherwise close quick add, the command panel, a menu, or a dialog |
 
 Shortcuts are ignored while you are typing in a field or when another dialog is open. On touch devices, use the visible **+** and search buttons.
 
@@ -100,6 +104,7 @@ src/
     backup.ts             versioned JSON export/import schemas
     calendar.ts           RFC 5545 .ics + Google Calendar template links
     dates.ts              local date-only helpers (no timezone drift)
+    quick-add.ts          inline pill editor segments and tag suggestion ranking
     selectors.ts          view selectors, counts, sanitization
     subtasks.ts           checklist normalization and progress helpers
     task-status.ts        todo / doing / done transitions and labels
