@@ -55,6 +55,28 @@ export function addDays(date: string, days: number): string {
   )}`;
 }
 
+/** Adds calendar months, clamping the day to the target month's last day. */
+export function addMonths(date: string, months: number): string {
+  const parts = parseDateParts(date);
+  if (!parts) throw new Error(`Invalid date: ${date}`);
+
+  const targetFirst = new Date(Date.UTC(parts.year, parts.month - 1 + months, 1));
+  const targetYear = targetFirst.getUTCFullYear();
+  const targetMonth = targetFirst.getUTCMonth();
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  return `${targetYear}-${pad2(targetMonth + 1)}-${pad2(Math.min(parts.day, lastDay))}`;
+}
+
+/** Upcoming Saturday, or today when the date already falls on a weekend day. */
+export function upcomingWeekendDate(date: string): string {
+  const parts = parseDateParts(date);
+  if (!parts) throw new Error(`Invalid date: ${date}`);
+
+  const dayOfWeek = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+  if (dayOfWeek === 0 || dayOfWeek === 6) return date;
+  return addDays(date, 6 - dayOfWeek);
+}
+
 /** Number of calendar days from `from` to `to` (negative when `to` is earlier). */
 export function daysBetween(from: string, to: string): number {
   const a = parseDateParts(from);

@@ -16,10 +16,16 @@ describe('tags', () => {
     expect(normalizeTagName('  Deep_Focus ')).toBe('deep_focus');
     expect(normalizeTagName('café')).toBe('café');
     expect(normalizeTagName('spring-2026')).toBe('spring-2026');
+    expect(normalizeTagName('Work/Client')).toBe('work/client');
+    expect(normalizeTagName('work/client/urgent-1')).toBe('work/client/urgent-1');
     expect(normalizeTagName('')).toBeNull();
     expect(normalizeTagName('123')).toBeNull();
     expect(normalizeTagName('two words')).toBeNull();
     expect(normalizeTagName('bad!')).toBeNull();
+    expect(normalizeTagName('/work')).toBeNull();
+    expect(normalizeTagName('work/')).toBeNull();
+    expect(normalizeTagName('work//client')).toBeNull();
+    expect(normalizeTagName('work/123')).toBeNull();
     expect(normalizeTagName('a'.repeat(33))).toBeNull();
   });
 
@@ -42,6 +48,10 @@ describe('tags', () => {
       title: 'Plan trip',
       tags: ['travel'],
     });
+    expect(parseQuickAdd('Ship client work #Work/Client #work/client')).toEqual({
+      title: 'Ship client work',
+      tags: ['work/client'],
+    });
     expect(parseQuickAdd('#onlytag')).toEqual({ title: '', tags: ['onlytag'] });
     expect(parseQuickAdd('')).toEqual({ title: '', tags: [] });
   });
@@ -53,6 +63,10 @@ describe('tags', () => {
     expect(parseTagInput('#123 # #fine')).toEqual({ tags: ['fine'], invalid: ['#123', '#'] });
     expect(parseTagInput('#work,#home')).toEqual({ tags: ['work', 'home'], invalid: [] });
     expect(parseTagInput('#has,comma')).toEqual({ tags: ['has'], invalid: ['comma'] });
+    expect(parseTagInput('#Work/Client #work/client #bad//tag')).toEqual({
+      tags: ['work/client'],
+      invalid: ['#bad//tag'],
+    });
   });
 
   it('formats tags and summarizes open counts', () => {

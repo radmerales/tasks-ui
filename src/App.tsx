@@ -6,7 +6,6 @@ import {
   Download,
   Inbox,
   Keyboard,
-  List as ListIcon,
   Plus,
   Sparkles,
   Tag as TagIcon,
@@ -24,7 +23,6 @@ import {
 } from 'react';
 import { CommandPanel, type CommandItem } from './components/CommandPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { ListDialog } from './components/ListDialog';
 import { Logo } from './components/Logo';
 import { MobileHeader } from './components/MobileHeader';
 import { QuickAdd } from './components/QuickAdd';
@@ -41,13 +39,13 @@ import { LIMITS } from './lib/constants';
 import { downloadFile } from './lib/download';
 import { parseHash, viewToHash } from './lib/router';
 import { getSubtreeTasks } from './lib/hierarchy';
-import { getListName, taskMatchesView } from './lib/selectors';
+import { taskMatchesView } from './lib/selectors';
 import { useTasks } from './lib/store';
 import { summarizeTags } from './lib/tags';
 import { nextTaskStatus } from './lib/task-status';
 import { useToast } from './lib/toast';
 import { useToday } from './lib/useToday';
-import type { AppData, Task, TaskList, View } from './types';
+import type { AppData, Task, View } from './types';
 
 const HIDDEN_SIDEBAR_CLASS = 'hidden md:block';
 
@@ -62,10 +60,10 @@ function pluralize(count: number, singular: string): string {
   return `${count} ${count === 1 ? singular : `${singular}s`}`;
 }
 
-function backupScopeLabel(tasks: Task[], listCount: number): string {
+function backupScopeLabel(tasks: Task[]): string {
   const subtasks = tasks.filter((task) => task.parentId !== null).length;
   const rootTasks = tasks.length - subtasks;
-  return `${pluralize(rootTasks, 'task')}${subtasks > 0 ? `, ${pluralize(subtasks, 'subtask')}` : ''}, ${pluralize(listCount, 'list')}`;
+  return `${pluralize(rootTasks, 'task')}${subtasks > 0 ? `, ${pluralize(subtasks, 'subtask')}` : ''}`;
 }
 
 export default function App() {
@@ -79,9 +77,6 @@ export default function App() {
     restoreTaskStatuses,
     deleteTask,
     restoreTasks,
-    addList,
-    renameList,
-    deleteList,
     replaceData,
     seedSample,
   } = useTasks();
@@ -97,10 +92,6 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [deleteTaskTarget, setDeleteTaskTarget] = useState<Task | null>(null);
-  const [deleteListTarget, setDeleteListTarget] = useState<TaskList | null>(null);
-  const [listDialog, setListDialog] = useState<
-    { mode: 'create' } | { mode: 'edit'; list: TaskList } | null
-  >(null);
   const [pendingImport, setPendingImport] = useState<AppData | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -125,14 +116,6 @@ export default function App() {
     }
   }, []);
 
-  // If a list disappears (deleted or replaced by an import), fall back to Inbox.
-  useEffect(() => {
-    if (!ready) return;
-    if (view.kind === 'list' && !data.lists.some((list) => list.id === view.listId)) {
-      navigate({ kind: 'inbox' });
-    }
-  }, [data.lists, navigate, ready, view]);
-
   const openQuickAdd = useCallback(() => {
     if (view.kind === 'completed') {
       navigate({ kind: 'inbox' });
@@ -150,8 +133,6 @@ export default function App() {
     mobileNavOpen ||
     detailTask !== null ||
     deleteTaskTarget !== null ||
-    deleteListTarget !== null ||
-    listDialog !== null ||
     pendingImport !== null;
 
   // Global shortcuts: t for quick add, / for the command panel.
@@ -184,12 +165,10 @@ export default function App() {
   const handleQuickAddCreated = useCallback(
     (task: Task) => {
       if (!taskMatchesView(task, view, today)) {
-        toast({
-          message: `Task added to ${getListName(data.lists, task.listId)}. It isn't visible in this view.`,
-        });
+        toast({ message: "Task added. It isn't visible in this view." });
       }
     },
-    [data.lists, toast, today, view],
+    [toast, today, view],
   );
 
   const handleOpenTask = useCallback((task: Task) => {
@@ -315,37 +294,6 @@ export default function App() {
     });
   }, [navigate, pendingImport, replaceData, toast]);
 
-  const handleListDialogSubmit = useCallback(
-    (name: string): string | null => {
-      if (!listDialog) return null;
-      if (listDialog.mode === 'create') {
-        const result = addList(name);
-        if (!result.ok) return result.error;
-        setListDialog(null);
-        toast({ message: `List "${result.list.name}" created` });
-        return null;
-      }
-      const result = renameList(listDialog.list.id, name);
-      if (!result.ok) return result.error;
-      setListDialog(null);
-      toast({ message: 'List renamed' });
-      return null;
-    },
-    [addList, listDialog, renameList, toast],
-  );
-
-  const handleConfirmDeleteList = useCallback(() => {
-    if (!deleteListTarget) return;
-    const target = deleteListTarget;
-    setDeleteListTarget(null);
-    if (deleteList(target.id)) {
-      navigate({ kind: 'inbox' });
-      toast({
-        message: `List "${target.name}" deleted. Its tasks were moved to Inbox.`,
-      });
-    }
-  }, [deleteList, deleteListTarget, navigate, toast]);
-
   const handleLoadSamples = useCallback(() => {
     const seeded = seedSample();
     if (seeded) {
@@ -370,7 +318,7 @@ export default function App() {
         id: 'go-inbox',
         group: 'Go to',
         label: 'Inbox',
-        description: 'Open your default list',
+        description: 'Open all open tasks',
         keywords: 'home open navigate',
         icon: <Inbox size={17} />,
         onSelect: () => navigate({ kind: 'inbox' }),
@@ -404,19 +352,6 @@ export default function App() {
       },
     ];
 
-    const customLists = data.lists.filter((entry) => entry.id !== 'inbox');
-    for (const entry of customLists) {
-      list.push({
-        id: `go-list-${entry.id}`,
-        group: 'Go to',
-        label: `List: ${entry.name}`,
-        description: 'Open this list',
-        keywords: 'go navigate project list',
-        icon: <ListIcon size={17} />,
-        onSelect: () => navigate({ kind: 'list', listId: entry.id }),
-      });
-    }
-
     for (const tag of summarizeTags(data.tasks)) {
       list.push({
         id: `go-tag-${tag.name}`,
@@ -434,7 +369,7 @@ export default function App() {
         id: 'export-backup',
         group: 'Backup',
         label: 'Export backup (.json)',
-        description: 'Download all tasks and lists',
+        description: 'Download all tasks',
         keywords: 'download save json backup data',
         icon: <Download size={17} />,
         onSelect: handleExportBackup,
@@ -443,7 +378,7 @@ export default function App() {
         id: 'import-backup',
         group: 'Backup',
         label: 'Import backup…',
-        description: 'Restore tasks and lists from a JSON file',
+        description: 'Restore tasks from a JSON file',
         keywords: 'upload restore json backup data',
         icon: <Upload size={17} />,
         onSelect: requestImport,
@@ -455,7 +390,7 @@ export default function App() {
         id: 'load-samples',
         group: 'Backup',
         label: 'Load sample tasks',
-        description: 'Try the app with a few example tasks and lists',
+        description: 'Try the app with a few example tasks',
         keywords: 'demo example sample starter seed',
         icon: <Sparkles size={17} />,
         onSelect: handleLoadSamples,
@@ -474,7 +409,6 @@ export default function App() {
 
     return list;
   }, [
-    data.lists,
     data.tasks,
     handleExportBackup,
     handleLoadSamples,
@@ -483,12 +417,6 @@ export default function App() {
     requestImport,
   ]);
 
-  const listDialogInitialName = listDialog?.mode === 'edit' ? listDialog.list.name : '';
-  const deleteListTaskCount = deleteListTarget
-    ? data.tasks.filter(
-        (task) => task.parentId === null && task.listId === deleteListTarget.id,
-      ).length
-    : 0;
   const deleteTaskDescendantCount = deleteTaskTarget
     ? Math.max(0, getSubtreeTasks(data.tasks, deleteTaskTarget.id).length - 1)
     : 0;
@@ -507,15 +435,6 @@ export default function App() {
       onNavigate={navigate}
       onOpenQuickAdd={sidebarAction(openQuickAdd)}
       onOpenCommands={sidebarAction(() => setCommandOpen(true))}
-      onOpenCreateList={sidebarAction(() => setListDialog({ mode: 'create' }))}
-      onOpenEditList={(list) => {
-        setMobileNavOpen(false);
-        setListDialog({ mode: 'edit', list });
-      }}
-      onRequestDeleteList={(list) => {
-        setMobileNavOpen(false);
-        setDeleteListTarget(list);
-      }}
       onExportBackup={sidebarAction(handleExportBackup)}
       onRequestImport={sidebarAction(requestImport)}
       onOpenShortcuts={sidebarAction(() => setShortcutsOpen(true))}
@@ -598,11 +517,9 @@ export default function App() {
               <QuickAdd
                 view={view}
                 today={today}
-                lists={data.lists}
                 focusToken={quickAddFocusToken}
                 onClose={() => setQuickAddOpen(false)}
                 onCreated={handleQuickAddCreated}
-                onOpenSubtasks={handleAddSubtask}
               />
             ) : view.kind !== 'completed' ? (
               <AddTaskTrigger onClick={openQuickAdd} />
@@ -630,7 +547,7 @@ export default function App() {
           <Dialog.Content className="drawer-content md:hidden" aria-describedby="mobile-nav-description">
             <Dialog.Title className="sr-only">Navigation</Dialog.Title>
             <Dialog.Description id="mobile-nav-description" className="sr-only">
-              Navigate between views, lists, and tags.
+              Navigate between views and nested tags.
             </Dialog.Description>
             {renderSidebar(true)}
           </Dialog.Content>
@@ -646,7 +563,6 @@ export default function App() {
           key={detailTask.id}
           task={detailTask}
           tasks={data.tasks}
-          lists={data.lists}
           initialFocus={detailFocus}
           onClose={() => setDetailTaskId(null)}
           onOpenTask={handleOpenTask}
@@ -656,15 +572,6 @@ export default function App() {
       )}
 
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
-
-      {listDialog && (
-        <ListDialog
-          mode={listDialog.mode}
-          initialName={listDialogInitialName}
-          onSubmit={handleListDialogSubmit}
-          onClose={() => setListDialog(null)}
-        />
-      )}
 
       {deleteTaskTarget && (
         <ConfirmDialog
@@ -684,20 +591,6 @@ export default function App() {
         />
       )}
 
-      {deleteListTarget && (
-        <ConfirmDialog
-          title={`Delete list “${deleteListTarget.name}”?`}
-          description={
-            deleteListTaskCount > 0
-              ? `${pluralize(deleteListTaskCount, 'task')} in this list will be moved to Inbox. No tasks will be deleted.`
-              : 'This list is empty. No tasks will be deleted.'
-          }
-          confirmLabel="Delete list"
-          onConfirm={handleConfirmDeleteList}
-          onClose={() => setDeleteListTarget(null)}
-        />
-      )}
-
       {pendingImport && (
         <ConfirmDialog
           title="Replace your current data?"
@@ -705,11 +598,11 @@ export default function App() {
             <>
               Importing this backup replaces your current data (
               <span className="font-medium text-ink">
-                {backupScopeLabel(data.tasks, data.lists.length)}
+                {backupScopeLabel(data.tasks)}
               </span>
               ) with the backup (
               <span className="font-medium text-ink">
-                {backupScopeLabel(pendingImport.tasks, pendingImport.lists.length)}
+                {backupScopeLabel(pendingImport.tasks)}
               </span>
               ). Export a backup first if you want to keep the current data.
             </>

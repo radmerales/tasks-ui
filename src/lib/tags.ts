@@ -2,7 +2,11 @@ import { LIMITS } from './constants';
 import { isTaskOpen } from './task-status';
 import type { Task } from '../types';
 
-const TAG_NAME_RE = /^[\p{L}][\p{L}\p{N}_-]*$/u;
+const TAG_SEGMENT_SOURCE = String.raw`[\p{L}][\p{L}\p{N}_-]*`;
+const TAG_NAME_RE = new RegExp(
+  String.raw`^${TAG_SEGMENT_SOURCE}(?:/${TAG_SEGMENT_SOURCE})*$`,
+  'u',
+);
 
 export interface QuickAddParts {
   title: string;
@@ -22,6 +26,7 @@ export interface TagSummary {
 
 /**
  * Normalizes a tag name (without the leading #) to lowercase NFKC.
+ * Slashes nest tags, e.g. `work/client`; every segment must be a valid name.
  * Returns null when the name is not valid.
  */
 export function normalizeTagName(raw: string): string | null {

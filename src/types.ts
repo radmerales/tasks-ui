@@ -1,5 +1,4 @@
-export const DATA_VERSION = 2 as const;
-export const INBOX_ID = 'inbox';
+export const DATA_VERSION = 3 as const;
 
 /** Task workflow: to do → doing (half-filled circle) → done → to do. */
 export const TASK_STATUSES = ['todo', 'doing', 'done'] as const;
@@ -14,7 +13,6 @@ export interface Task {
   tags: string[];
   /** Local calendar date in YYYY-MM-DD format, or null when unscheduled. */
   dueDate: string | null;
-  listId: string;
   /** Null for top-level tasks; points at the parent task for subtasks. */
   parentId: string | null;
   status: TaskStatus;
@@ -26,17 +24,9 @@ export interface Task {
   order: number;
 }
 
-export interface TaskList {
-  id: string;
-  name: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface AppData {
   version: typeof DATA_VERSION;
   tasks: Task[];
-  lists: TaskList[];
 }
 
 export type View =
@@ -44,7 +34,6 @@ export type View =
   | { kind: 'today' }
   | { kind: 'upcoming' }
   | { kind: 'completed' }
-  | { kind: 'list'; listId: string }
   | { kind: 'tag'; tag: string };
 
 export interface TaskDraft {
@@ -52,9 +41,6 @@ export interface TaskDraft {
   description?: string;
   tags?: string[];
   dueDate?: string | null;
-  listId?: string;
 }
 
-export type TaskPatch = Partial<
-  Pick<Task, 'title' | 'description' | 'tags' | 'dueDate' | 'listId'>
->;
+export type TaskPatch = Partial<Pick<Task, 'title' | 'description' | 'tags' | 'dueDate'>>;

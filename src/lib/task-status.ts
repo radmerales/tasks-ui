@@ -43,7 +43,7 @@ export function statusMenuLabel(status: TaskStatus): string {
   return STATUS_MENU_LABELS[status];
 }
 
-/** Any task that is not done still belongs in Inbox, Today, Upcoming, lists, and tags. */
+/** Any task that is not done still belongs in Inbox, Today, Upcoming, and tag views. */
 export function isTaskOpen(task: Pick<Task, 'status'>): boolean {
   return task.status !== 'done';
 }

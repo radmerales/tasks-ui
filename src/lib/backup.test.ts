@@ -2,19 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { backupFilename, createBackup, parseBackupFile } from './backup';
 import { LIMITS } from './constants';
 import { createSampleData } from './sample-data';
-import { DATA_VERSION, INBOX_ID } from '../types';
+import { DATA_VERSION } from '../types';
 
 const TODAY = '2026-12-27';
 const NOW = new Date('2026-12-27T12:00:00.000Z');
 
-/** Converts a current (v2) backup into the old embedded-subtask (v1) file format. */
+/** Converts a current (v3) backup into the old v1 embedded-subtask + lists format. */
 function toLegacyV1Backup(backup: ReturnType<typeof createBackup>, includeSubtasks = true) {
   const legacy = JSON.parse(JSON.stringify(backup)) as {
     version: number;
     data: {
       version: number;
       tasks: Array<Record<string, unknown>>;
-      lists: unknown[];
+      lists?: unknown[];
     };
   };
   const roots = legacy.data.tasks.filter((task) => task.parentId === null);
@@ -22,6 +22,14 @@ function toLegacyV1Backup(backup: ReturnType<typeof createBackup>, includeSubtas
 
   legacy.version = 1;
   legacy.data.version = 1;
+  legacy.data.lists = [
+    {
+      id: 'inbox',
+      name: 'Inbox',
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    },
+  ];
   legacy.data.tasks = roots.map((root) => {
     const { parentId: _parentId, ...rest } = root;
     const rawSubtasks = children
@@ -34,11 +42,42 @@ function toLegacyV1Backup(backup: ReturnType<typeof createBackup>, includeSubtas
         completedAt: child.completedAt,
         createdAt: child.createdAt,
       }));
+    const withList = { ...rest, listId: 'inbox' };
     if (includeSubtasks && rawSubtasks.length > 0) {
-      return { ...rest, subtasks: rawSubtasks };
+      return { ...withList, subtasks: rawSubtasks };
     }
-    return rest;
+    return withList;
   });
+  return legacy;
+}
+
+/** Converts a current (v3) backup into the old flat v2 shape with lists/listId. */
+function toLegacyV2Backup(backup: ReturnType<typeof createBackup>) {
+  const legacy = JSON.parse(JSON.stringify(backup)) as {
+    version: number;
+    data: {
+      version: number;
+      tasks: Array<Record<string, unknown>>;
+      lists?: unknown[];
+    };
+  };
+  legacy.version = 2;
+  legacy.data.version = 2;
+  legacy.data.lists = [
+    {
+      id: 'inbox',
+      name: 'Inbox',
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    },
+    {
+      id: 'list-work',
+      name: 'Work',
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    },
+  ];
+  legacy.data.tasks = legacy.data.tasks.map((task) => ({ ...task, listId: 'list-work' }));
   return legacy;
 }
 
@@ -47,24 +86,30 @@ describe('backup export and import', () => {
     expect(backupFilename(TODAY)).toBe('tasks-backup-2026-12-27.json');
   });
 
-  it('round-trips a version 2 backup with nested task elements', () => {
+  it('round-trips a version 3 tag-only backup with nested task elements', () => {
     const data = createSampleData(TODAY, NOW);
     const backup = createBackup(data, NOW);
     const result = parseBackupFile(JSON.stringify(backup));
 
     expect(backup.app).toBe('tasks-ui');
     expect(backup.version).toBe(DATA_VERSION);
-    expect(backup.version).toBe(2);
+    expect(backup.version).toBe(3);
     expect(backup.exportedAt).toBe('2026-12-27T12:00:00.000Z');
+    expect('lists' in backup.data).toBe(false);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.data.version).toBe(2);
+      expect(result.data.version).toBe(3);
+      expect('lists' in result.data).toBe(false);
       expect(result.data.tasks).toHaveLength(data.tasks.length);
       expect(result.data.tasks).toHaveLength(15);
-      expect(result.data.lists).toEqual(data.lists);
       expect(result.data.tasks.find((task) => task.id === 'sample-review-brief')).toEqual(
         data.tasks.find((task) => task.id === 'sample-review-brief'),
       );
+      expect(
+        result.data.tasks.every(
+          (task) => !('listId' in task) && !('lists' in result.data),
+        ),
+      ).toBe(true);
 
       const children = result.data.tasks.filter(
         (task) => task.parentId === 'sample-review-brief',
@@ -94,6 +139,22 @@ describe('backup export and import', () => {
     expect(data.tasks.find((task) => task.id === 'sample-step-read-summary')?.title).toBe(
       'Read the executive summary',
     );
+  });
+
+  it('imports legacy version 2 lists backups as tag-only data', () => {
+    const legacy = toLegacyV2Backup(createBackup(createSampleData(TODAY, NOW), NOW));
+    legacy.data.tasks[0]!.tags = ['work/client'];
+    const result = parseBackupFile(JSON.stringify(legacy));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.version).toBe(3);
+    expect('lists' in result.data).toBe(false);
+    expect(result.data.tasks).toHaveLength(15);
+    expect(result.data.tasks.every((task) => !('listId' in task))).toBe(true);
+    expect(result.data.tasks.find((task) => task.id === 'sample-review-brief')?.tags).toEqual([
+      'work/client',
+    ]);
   });
 
   it('migrates legacy completed booleans into todo/done statuses', () => {
@@ -139,7 +200,8 @@ describe('backup export and import', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.data.version).toBe(2);
+    expect(result.data.version).toBe(3);
+    expect('lists' in result.data).toBe(false);
     expect(result.data.tasks).toHaveLength(15);
 
     const root = result.data.tasks.find((task) => task.title === 'Review project brief')!;
@@ -152,7 +214,6 @@ describe('backup export and import', () => {
     expect(children[0]).toMatchObject({
       id: 'sample-step-read-summary',
       status: 'done',
-      listId: INBOX_ID,
       parentId: root.id,
       tags: [],
       dueDate: null,
@@ -163,6 +224,7 @@ describe('backup export and import', () => {
       completedAt: null,
     });
     expect(result.data.tasks.some((task) => 'subtasks' in task)).toBe(false);
+    expect(result.data.tasks.every((task) => !('listId' in task))).toBe(true);
   });
 
   it('accepts version 1 backups from before subtasks existed', () => {
@@ -234,18 +296,6 @@ describe('backup export and import', () => {
     expect(parseBackupFile(JSON.stringify(notArray)).ok).toBe(false);
   });
 
-  it('adds Inbox when a hand-edited backup omits it', () => {
-    const backup = createBackup(createSampleData(TODAY, NOW), NOW);
-    backup.data.lists = backup.data.lists.filter((list) => list.id !== INBOX_ID);
-    const result = parseBackupFile(JSON.stringify(backup));
-
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.lists[0]?.id).toBe(INBOX_ID);
-      expect(result.data.tasks.find((task) => task.id === 'sample-dentist')?.listId).toBe(INBOX_ID);
-    }
-  });
-
   it('rejects malformed JSON and wrong file shapes', () => {
     expect(parseBackupFile('not json')).toEqual({
       ok: false,
@@ -260,8 +310,15 @@ describe('backup export and import', () => {
     expect(noWrapper.ok).toBe(false);
 
     const future = createBackup(data, NOW) as unknown as { version: number };
-    future.version = 3;
+    future.version = 4;
     expect(parseBackupFile(JSON.stringify(future)).ok).toBe(false);
+
+    // Current backups no longer carry lists.
+    const withLists = createBackup(data, NOW) as unknown as {
+      data: { lists: unknown[] };
+    };
+    withLists.data.lists = [];
+    expect(parseBackupFile(JSON.stringify(withLists)).ok).toBe(false);
   });
 
   it('rejects backups with invalid fields, duplicate IDs, or too much data', () => {
@@ -279,6 +336,10 @@ describe('backup export and import', () => {
     badTag.data.tasks[0]!.tags = ['Not Normalized'];
     expect(parseBackupFile(JSON.stringify(badTag)).ok).toBe(false);
 
+    const badNestedTag = createBackup(data, NOW);
+    badNestedTag.data.tasks[0]!.tags = ['work//client'];
+    expect(parseBackupFile(JSON.stringify(badNestedTag)).ok).toBe(false);
+
     const nestedSubtasksField = createBackup(data, NOW) as unknown as {
       data: { tasks: Array<Record<string, unknown>> };
     };
@@ -290,13 +351,6 @@ describe('backup export and import', () => {
     expect(parseBackupFile(JSON.stringify(duplicateTask))).toEqual({
       ok: false,
       error: 'That backup contains duplicate task identifiers.',
-    });
-
-    const duplicateList = createBackup(data, NOW);
-    duplicateList.data.lists.push({ ...duplicateList.data.lists[0]! });
-    expect(parseBackupFile(JSON.stringify(duplicateList))).toEqual({
-      ok: false,
-      error: 'That backup contains duplicate list identifiers.',
     });
 
     const tooManyTasks = createBackup(data, NOW);

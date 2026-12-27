@@ -5,7 +5,7 @@ import { MAX_SUBTASK_DEPTH } from './constants';
 import { getSubtreeTasks } from './hierarchy';
 import { createMemoryStorage, type StorageAdapter } from './storage';
 import { TaskProvider, useTasks } from './store';
-import { DATA_VERSION, INBOX_ID, type Task } from '../types';
+import { DATA_VERSION, type Task } from '../types';
 
 function wrapperFor(storage: StorageAdapter) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -24,17 +24,16 @@ async function setup(storage: StorageAdapter = createMemoryStorage()) {
 }
 
 describe('task store', () => {
-  it('loads empty data with an Inbox and persists it', async () => {
+  it('loads empty tag-only data and persists it', async () => {
     const storage = createMemoryStorage();
     const { result } = await setup(storage);
 
     expect(result.current.data.version).toBe(DATA_VERSION);
-    expect(result.current.data.lists).toHaveLength(1);
-    expect(result.current.data.lists[0]?.id).toBe(INBOX_ID);
     expect(result.current.data.tasks).toEqual([]);
+    expect('lists' in result.current.data).toBe(false);
 
     await waitFor(async () => {
-      expect((await storage.load())?.lists[0]?.id).toBe(INBOX_ID);
+      expect((await storage.load())?.tasks).toEqual([]);
     });
   });
 
@@ -50,7 +49,6 @@ describe('task store', () => {
         description: 'Notes',
         tags: ['Work', 'work', ' focus ', 'not valid!'],
         dueDate: '2026-12-28',
-        listId: 'missing',
       });
       second = result.current.addTask({
         title: 'Second task',
@@ -68,7 +66,6 @@ describe('task store', () => {
       description: 'Notes',
       tags: ['work', 'focus'],
       dueDate: '2026-12-28',
-      listId: INBOX_ID,
       parentId: null,
       status: 'todo',
       completedAt: null,
@@ -165,10 +162,7 @@ describe('task store', () => {
     let child!: Task;
     let nested!: Task;
     act(() => {
-      const created = result.current.addList('Projects');
-      expect(created.ok).toBe(true);
-      const listId = created.ok ? created.list.id : INBOX_ID;
-      parent = result.current.addTask({ title: 'Launch', listId })!;
+      parent = result.current.addTask({ title: 'Launch', tags: ['work/client'] })!;
       child = result.current.addSubtask(parent.id, '  Phase 1  ')!;
       nested = result.current.addSubtask(child.id, 'Draft announcement')!;
     });
@@ -176,7 +170,6 @@ describe('task store', () => {
     expect(child).toMatchObject({
       title: 'Phase 1',
       parentId: parent.id,
-      listId: parent.listId,
       description: '',
       tags: [],
       dueDate: null,
@@ -184,11 +177,9 @@ describe('task store', () => {
       order: 1,
     });
     expect(child.id).not.toBe(parent.id);
-    expect(child.listId).not.toBe(INBOX_ID);
     expect(nested).toMatchObject({
       title: 'Draft announcement',
       parentId: child.id,
-      listId: parent.listId,
       order: 1,
     });
 
@@ -216,7 +207,6 @@ describe('task store', () => {
         description: 'Child description',
         tags: ['ignored'],
         dueDate: '2026-12-30',
-        listId: INBOX_ID,
       });
     });
     const edited = result.current.data.tasks.find((entry) => entry.id === child.id)!;
@@ -225,7 +215,6 @@ describe('task store', () => {
       description: 'Child description',
       tags: [],
       dueDate: null,
-      listId: parent.listId,
       parentId: parent.id,
     });
 
@@ -307,65 +296,26 @@ describe('task store', () => {
     });
   });
 
-  it('moves a root task’s whole branch when changing or deleting its list', async () => {
+  it('stores normalized nested tags and ignores invalid slash paths', async () => {
     const { result } = await setup();
-    let listId = '';
-    act(() => {
-      const created = result.current.addList('  Side   project  ');
-      expect(created.ok).toBe(true);
-      if (created.ok) listId = created.list.id;
-    });
-    expect(listId).not.toBe('');
-
-    act(() => {
-      expect(result.current.addList('side project').ok).toBe(false);
-      expect(result.current.addList('   ').ok).toBe(false);
-      expect(result.current.addList('inbox').ok).toBe(false);
-      expect(result.current.renameList(INBOX_ID, 'Nope').ok).toBe(false);
-    });
-
     let task!: Task;
-    let child!: Task;
-    let nested!: Task;
     act(() => {
-      task = result.current.addTask({ title: 'In list', listId })!;
-      child = result.current.addSubtask(task.id, 'Child')!;
-      nested = result.current.addSubtask(child.id, 'Nested')!;
+      task = result.current.addTask({
+        title: 'Tagged task',
+        tags: ['Work/Client', 'work/client', 'bad//tag', 'home'],
+      })!;
     });
-    expect(task.listId).toBe(listId);
-    expect(child.listId).toBe(listId);
-    expect(nested.listId).toBe(listId);
+    expect(task.tags).toEqual(['work/client', 'home']);
 
     act(() => {
-      result.current.updateTask(task.id, { listId: INBOX_ID });
+      result.current.updateTask(task.id, {
+        tags: ['Work/Client/Urgent', '/bad', 'client'],
+      });
     });
-    for (const id of [task.id, child.id, nested.id]) {
-      expect(result.current.data.tasks.find((entry) => entry.id === id)?.listId).toBe(INBOX_ID);
-    }
-
-    act(() => {
-      result.current.updateTask(task.id, { listId });
-    });
-    for (const id of [task.id, child.id, nested.id]) {
-      expect(result.current.data.tasks.find((entry) => entry.id === id)?.listId).toBe(listId);
-    }
-
-    act(() => {
-      const renamed = result.current.renameList(listId, 'Renamed');
-      expect(renamed.ok).toBe(true);
-      result.current.renameList(listId, 'INBOX');
-    });
-    expect(result.current.data.lists.find((list) => list.id === listId)?.name).toBe('Renamed');
-
-    act(() => {
-      expect(result.current.deleteList(listId)).toBe(true);
-    });
-    expect(result.current.data.lists.some((list) => list.id === listId)).toBe(false);
-    for (const id of [task.id, child.id, nested.id]) {
-      expect(result.current.data.tasks.find((entry) => entry.id === id)?.listId).toBe(INBOX_ID);
-    }
-    expect(result.current.deleteList(listId)).toBe(false);
-    expect(result.current.deleteList(INBOX_ID)).toBe(false);
+    expect(result.current.data.tasks.find((entry) => entry.id === task.id)?.tags).toEqual([
+      'work/client/urgent',
+      'client',
+    ]);
   });
 
   it('moves todo -> doing -> done across nested tasks and restores exact snapshot on undo', async () => {
@@ -471,7 +421,7 @@ describe('task store', () => {
       expect(result.current.seedSample()).toBe(true);
     });
     expect(result.current.data.tasks).toHaveLength(15);
-    expect(result.current.data.lists.some((list) => list.name === 'Work')).toBe(true);
+    expect('lists' in result.current.data).toBe(false);
     expect(
       result.current.data.tasks.filter((task) => task.parentId === 'sample-review-brief'),
     ).toHaveLength(2);
@@ -482,7 +432,6 @@ describe('task store', () => {
 
     const custom = {
       version: DATA_VERSION,
-      lists: [],
       tasks: [
         {
           id: 'only-task',
@@ -490,7 +439,6 @@ describe('task store', () => {
           description: '',
           tags: [],
           dueDate: null,
-          listId: 'nowhere',
           parentId: null,
           status: 'todo' as const,
           completedAt: null,
@@ -504,8 +452,7 @@ describe('task store', () => {
       result.current.replaceData(custom);
     });
     expect(result.current.data.tasks).toHaveLength(1);
-    expect(result.current.data.lists[0]?.id).toBe(INBOX_ID);
-    expect(result.current.data.tasks[0]?.listId).toBe(INBOX_ID);
+    expect(result.current.data.tasks[0]?.title).toBe('Backup task');
   });
 
   it('persists changes for the next session', async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
+  addMonths,
   daysBetween,
   formatDueLabel,
   formatFullDate,
@@ -9,6 +10,7 @@ import {
   isValidDateString,
   millisecondsUntilNextLocalMidnight,
   todayString,
+  upcomingWeekendDate,
 } from './dates';
 
 describe('dates', () => {
@@ -36,6 +38,24 @@ describe('dates', () => {
     expect(addDays('2026-01-31', 1)).toBe('2026-02-01');
     expect(addDays('2026-12-27', 7)).toBe('2027-01-03');
     expect(() => addDays('nope', 1)).toThrow();
+  });
+
+  it('adds calendar months and clamps to the last day of shorter months', () => {
+    expect(addMonths('2026-12-27', 1)).toBe('2027-01-27');
+    expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
+    expect(addMonths('2028-01-31', 1)).toBe('2028-02-29');
+    expect(addMonths('2026-03-31', -1)).toBe('2026-02-28');
+    expect(addMonths('2026-12-31', 2)).toBe('2027-02-28');
+    expect(() => addMonths('nope', 1)).toThrow();
+  });
+
+  it('finds the upcoming weekend date', () => {
+    // 2026-12-27 is a Sunday, 2026-12-28 a Monday, 2026-12-30 a Wednesday.
+    expect(upcomingWeekendDate('2026-12-27')).toBe('2026-12-27');
+    expect(upcomingWeekendDate('2026-12-28')).toBe('2027-01-02');
+    expect(upcomingWeekendDate('2026-12-30')).toBe('2027-01-02');
+    expect(upcomingWeekendDate('2027-01-02')).toBe('2027-01-02');
+    expect(() => upcomingWeekendDate('nope')).toThrow();
   });
 
   it('computes calendar-day differences', () => {

@@ -4,16 +4,14 @@ import { createSampleData } from './sample-data';
 import {
   getCompletedCount,
   getInboxOpenCount,
-  getListName,
   getTasksForView,
   getTodayCount,
   groupTasksByDate,
   sanitizeData,
   splitTodayTasks,
   taskMatchesView,
-  validateListName,
 } from './selectors';
-import { DATA_VERSION, INBOX_ID, type AppData, type Task } from '../types';
+import { DATA_VERSION, type AppData, type Task } from '../types';
 
 const TODAY = '2026-12-27';
 
@@ -24,7 +22,6 @@ function makeTask(overrides: Partial<Task>): Task {
     description: '',
     tags: [],
     dueDate: null,
-    listId: INBOX_ID,
     parentId: null,
     status: 'todo',
     completedAt: null,
@@ -41,11 +38,11 @@ function makeData(tasks: Task[]): AppData {
 }
 
 describe('view selectors', () => {
-  it('returns inbox and list tasks ordered by manual order', () => {
+  it('returns open root tasks in Inbox ordered by manual order', () => {
     const data = makeData([
       makeTask({ id: 'a', order: 1 }),
       makeTask({ id: 'b', order: 3 }),
-      makeTask({ id: 'c', listId: 'list-work', order: 2 }),
+      makeTask({ id: 'c', order: 2 }),
       makeTask({ id: 'd', status: 'done', order: 9 }),
       makeTask({ id: 'child-of-a', parentId: 'a', order: 99 }),
     ]);
@@ -53,11 +50,9 @@ describe('view selectors', () => {
     // Subtasks are rendered under their parent, never as standalone view rows.
     expect(getTasksForView(data, { kind: 'inbox' }, TODAY).map((task) => task.id)).toEqual([
       'b',
+      'c',
       'a',
     ]);
-    expect(
-      getTasksForView(data, { kind: 'list', listId: 'list-work' }, TODAY).map((task) => task.id),
-    ).toEqual(['c']);
   });
 
   it('includes overdue tasks in Today and sorts by due date then order', () => {
@@ -96,12 +91,14 @@ describe('view selectors', () => {
     expect(groups[1]?.tasks.map((task) => task.id)).toEqual(['later-a', 'later-b']);
   });
 
-  it('returns completed tasks newest first and filters by tag', () => {
+  it('returns completed tasks newest first and filters by exact or nested tags', () => {
     const data = makeData([
       makeTask({ id: 'old', status: 'done', completedAt: '2026-12-25T10:00:00.000Z' }),
       makeTask({ id: 'new', status: 'done', completedAt: '2026-12-26T10:00:00.000Z' }),
-      makeTask({ id: 'tagged-open', tags: ['work'], order: 2 }),
-      makeTask({ id: 'tagged-low', tags: ['work'], order: 1 }),
+      makeTask({ id: 'tagged-open', tags: ['work'], order: 3 }),
+      makeTask({ id: 'nested-client', tags: ['work/client'], order: 2 }),
+      makeTask({ id: 'nested-urgent', tags: ['work/client/urgent'], order: 1 }),
+      makeTask({ id: 'other', tags: ['personal'], order: 4 }),
       makeTask({ id: 'tagged-done', tags: ['work'], status: 'done' }),
     ]);
 
@@ -112,90 +109,81 @@ describe('view selectors', () => {
     ]);
     expect(getTasksForView(data, { kind: 'tag', tag: 'work' }, TODAY).map((task) => task.id)).toEqual([
       'tagged-open',
-      'tagged-low',
+      'nested-client',
+      'nested-urgent',
     ]);
+    expect(
+      getTasksForView(data, { kind: 'tag', tag: 'work/client' }, TODAY).map((task) => task.id),
+    ).toEqual(['nested-client', 'nested-urgent']);
+    expect(
+      getTasksForView(data, { kind: 'tag', tag: 'work/client/urgent' }, TODAY).map(
+        (task) => task.id,
+      ),
+    ).toEqual(['nested-urgent']);
   });
 
   it('computes sidebar counts and matches created tasks to views', () => {
     const data = createSampleData(TODAY, new Date('2026-12-27T12:00:00.000Z'));
 
-    expect(getInboxOpenCount(data)).toBe(3);
+    expect(getInboxOpenCount(data)).toBe(8);
     expect(getTodayCount(data.tasks, TODAY)).toBe(3);
     expect(getCompletedCount(data.tasks)).toBe(1);
-    expect(getListName(data.lists, 'list-work')).toBe('Work');
-    expect(getListName(data.lists, 'missing')).toBe('Inbox');
 
-    const todayTask = data.tasks.find((task) => task.id === 'sample-review-brief');
-    expect(todayTask).toBeDefined();
-    expect(taskMatchesView(todayTask as Task, { kind: 'today' }, TODAY)).toBe(true);
-    expect(taskMatchesView(todayTask as Task, { kind: 'upcoming' }, TODAY)).toBe(false);
-    expect(taskMatchesView(todayTask as Task, { kind: 'tag', tag: 'work' }, TODAY)).toBe(true);
-    expect(taskMatchesView(todayTask as Task, { kind: 'tag', tag: 'home' }, TODAY)).toBe(false);
-    expect(taskMatchesView(todayTask as Task, { kind: 'inbox' }, TODAY)).toBe(true);
+    const todayTask = data.tasks.find((task) => task.id === 'sample-review-brief')!;
+    expect(taskMatchesView(todayTask, { kind: 'today' }, TODAY)).toBe(true);
+    expect(taskMatchesView(todayTask, { kind: 'upcoming' }, TODAY)).toBe(false);
+    expect(taskMatchesView(todayTask, { kind: 'tag', tag: 'work' }, TODAY)).toBe(true);
+    expect(taskMatchesView(todayTask, { kind: 'tag', tag: 'home' }, TODAY)).toBe(false);
+    expect(taskMatchesView(todayTask, { kind: 'inbox' }, TODAY)).toBe(true);
+
+    const nested = makeTask({ id: 'nested', tags: ['work/client'] });
+    expect(taskMatchesView(nested, { kind: 'tag', tag: 'work' }, TODAY)).toBe(true);
+    expect(taskMatchesView(nested, { kind: 'tag', tag: 'work/client' }, TODAY)).toBe(true);
+    expect(taskMatchesView(nested, { kind: 'tag', tag: 'work/other' }, TODAY)).toBe(false);
   });
 });
 
-describe('list validation and sanitization', () => {
-  it('validates list names', () => {
-    const data = makeData([]);
-    expect(validateListName(data, '  Side   project ')).toEqual({
-      ok: true,
-      name: 'Side project',
-    });
-    expect(validateListName(data, 'inbox')).toEqual({
-      ok: false,
-      error: 'A list with that name already exists.',
-    });
-    expect(validateListName(data, 'work')).toEqual({
-      ok: false,
-      error: 'A list with that name already exists.',
-    });
-    expect(validateListName(data, 'Work', 'list-work').ok).toBe(true);
-    expect(validateListName(data, '   ').ok).toBe(false);
-    expect(validateListName(data, 'x'.repeat(81)).ok).toBe(false);
-  });
-
-  it('repairs persisted data safely', () => {
+describe('sanitization', () => {
+  it('repairs persisted data safely without lists', () => {
     const cleaned = sanitizeData({
       version: DATA_VERSION,
-      lists: [],
       tasks: [
-        makeTask({ id: 'dup', title: '  First  ', listId: 'missing', tags: ['Work', 'work', '  '] }),
+        makeTask({
+          id: 'dup',
+          title: '  First  ',
+          tags: ['Work/Client', 'work/client', 'bad//tag', '  '],
+        }),
         makeTask({ id: 'dup', title: 'Second' }),
         makeTask({ id: 'bad-date', dueDate: '2026-02-30' }),
         makeTask({ id: 'trim-title', title: '   ' }),
       ],
     });
 
-    expect(cleaned.lists).toHaveLength(1);
-    expect(cleaned.lists[0]?.id).toBe(INBOX_ID);
     expect(cleaned.tasks.map((task) => task.id)).toEqual(['dup', 'bad-date', 'trim-title']);
     expect(cleaned.tasks[0]).toMatchObject({
       title: 'First',
-      listId: INBOX_ID,
-      tags: ['work'],
+      tags: ['work/client'],
     });
     expect(cleaned.tasks[1]?.dueDate).toBeNull();
     expect(cleaned.tasks[2]?.title).toBe('Untitled task');
+    expect('lists' in cleaned).toBe(false);
   });
 
-  it('repairs task hierarchies, list inheritance, and done cascades when sanitizing', () => {
+  it('repairs task hierarchies and done cascades when sanitizing', () => {
     const now = '2026-12-27T10:00:00.000Z';
     const cleaned = sanitizeData({
       version: DATA_VERSION,
-      lists: createSampleData(TODAY).lists.slice(0, 2), // Inbox + Work
       tasks: [
-        makeTask({ id: 'root', title: 'Root', listId: 'list-work' }),
+        makeTask({ id: 'root', title: 'Root' }),
         makeTask({
           id: 'child-a',
           parentId: 'root',
-          listId: INBOX_ID,
           tags: ['should-clear'],
           dueDate: TODAY,
           order: 1,
         }),
-        makeTask({ id: 'grandchild', parentId: 'child-a', listId: INBOX_ID, order: 1 }),
-        makeTask({ id: 'orphan', parentId: 'missing-parent', listId: INBOX_ID }),
+        makeTask({ id: 'grandchild', parentId: 'child-a', order: 1 }),
+        makeTask({ id: 'orphan', parentId: 'missing-parent' }),
         makeTask({ id: 'done-root', status: 'done', completedAt: now }),
         makeTask({ id: 'done-child', parentId: 'done-root', status: 'todo' }),
         makeTask({ id: 'cycle-a', parentId: 'cycle-b' }),
@@ -206,14 +194,10 @@ describe('list validation and sanitization', () => {
 
     expect(byId.get('child-a')).toMatchObject({
       parentId: 'root',
-      listId: 'list-work',
       tags: [],
       dueDate: null,
     });
-    expect(byId.get('grandchild')).toMatchObject({
-      parentId: 'child-a',
-      listId: 'list-work',
-    });
+    expect(byId.get('grandchild')).toMatchObject({ parentId: 'child-a' });
     expect(byId.get('orphan')?.parentId).toBeNull();
     expect(byId.get('done-child')).toMatchObject({ status: 'done' });
     expect(byId.get('done-child')?.completedAt).toBeTruthy();
@@ -235,7 +219,7 @@ describe('list validation and sanitization', () => {
         order: index,
       }),
     );
-    const cleaned = sanitizeData({ version: DATA_VERSION, lists: [makeData([]).lists[0]!], tasks });
+    const cleaned = sanitizeData({ version: DATA_VERSION, tasks });
     const byId = new Map(cleaned.tasks.map((task) => [task.id, task]));
 
     expect(byId.get('level-0')?.parentId).toBeNull();

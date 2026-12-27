@@ -1,35 +1,17 @@
-import { INBOX_DEFAULT_NAME, LIMITS, MAX_SUBTASK_DEPTH } from './constants';
+import { LIMITS, MAX_SUBTASK_DEPTH } from './constants';
 import { isValidDateString } from './dates';
 import { isTaskDone, isTaskOpen } from './task-status';
-import type { AppData, Task, TaskList, View } from '../types';
-import { INBOX_ID } from '../types';
+import { normalizeTagName } from './tags';
+import type { AppData, Task, View } from '../types';
 
-export function createInboxList(now: string = new Date().toISOString()): TaskList {
-  return {
-    id: INBOX_ID,
-    name: INBOX_DEFAULT_NAME,
-    createdAt: now,
-    updatedAt: now,
-  };
+/** True when a tag equals the selected tag or lives beneath it with `/` nesting. */
+export function tagMatches(tags: string[], tag: string): boolean {
+  return tags.some((entry) => entry === tag || entry.startsWith(`${tag}/`));
 }
 
-export function getInboxList(lists: TaskList[]): TaskList {
-  return lists.find((list) => list.id === INBOX_ID) ?? createInboxList();
-}
-
-export function getListName(lists: TaskList[], listId: string): string {
-  return lists.find((list) => list.id === listId)?.name ?? INBOX_DEFAULT_NAME;
-}
-
-/** Open root tasks in a list. Subtasks live under their parents and are not counted separately. */
-export function getListTaskCount(data: AppData, listId: string): number {
-  return data.tasks.filter(
-    (task) => task.parentId === null && isTaskOpen(task) && task.listId === listId,
-  ).length;
-}
-
+/** Open root tasks across the workspace. Subtasks live under their parents. */
 export function getInboxOpenCount(data: AppData): number {
-  return getListTaskCount(data, INBOX_ID);
+  return data.tasks.filter((task) => task.parentId === null && isTaskOpen(task)).length;
 }
 
 /** Open root tasks that are due today or overdue. */
@@ -68,11 +50,7 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
 
   switch (view.kind) {
     case 'inbox':
-      return roots.filter((task) => isTaskOpen(task) && task.listId === INBOX_ID).sort(sortByOrder);
-    case 'list':
-      return roots
-        .filter((task) => isTaskOpen(task) && task.listId === view.listId)
-        .sort(sortByOrder);
+      return roots.filter(isTaskOpen).sort(sortByOrder);
     case 'today':
       return roots
         .filter(
@@ -91,7 +69,7 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
         );
     case 'tag':
       return roots
-        .filter((task) => isTaskOpen(task) && task.tags.includes(view.tag))
+        .filter((task) => isTaskOpen(task) && tagMatches(task.tags, view.tag))
         .sort(sortByOrder);
   }
 }
@@ -123,9 +101,7 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
 
   switch (view.kind) {
     case 'inbox':
-      return isTaskOpen(task) && task.listId === INBOX_ID;
-    case 'list':
-      return isTaskOpen(task) && task.listId === view.listId;
+      return isTaskOpen(task);
     case 'today':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today;
     case 'upcoming':
@@ -133,32 +109,8 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
     case 'completed':
       return isTaskDone(task);
     case 'tag':
-      return isTaskOpen(task) && task.tags.includes(view.tag);
+      return isTaskOpen(task) && tagMatches(task.tags, view.tag);
   }
-}
-
-export function validateListName(
-  data: AppData,
-  rawName: string,
-  excludeListId?: string,
-): { ok: true; name: string } | { ok: false; error: string } {
-  const name = rawName.trim().replace(/\s+/g, ' ');
-  if (name.length === 0) {
-    return { ok: false, error: 'Enter a name for the list.' };
-  }
-  if (name.length > LIMITS.listName) {
-    return { ok: false, error: `List names can be up to ${LIMITS.listName} characters.` };
-  }
-
-  const duplicate = data.lists.some(
-    (list) =>
-      list.id !== excludeListId && list.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
-  );
-  if (duplicate) {
-    return { ok: false, error: 'A list with that name already exists.' };
-  }
-
-  return { ok: true, name };
 }
 
 function isValidTimestamp(value: string | null): value is string {
@@ -166,30 +118,28 @@ function isValidTimestamp(value: string | null): value is string {
 }
 
 function cleanTags(rawTags: string[]): string[] {
-  return [
-    ...new Set(
-      (rawTags ?? [])
-        .map((tag) => tag.normalize('NFKC').trim().toLowerCase())
-        .filter((tag) => tag.length > 0 && tag.length <= LIMITS.tagLength),
-    ),
-  ].slice(0, LIMITS.tagsPerTask);
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const raw of rawTags ?? []) {
+    const normalized = normalizeTagName(raw);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    tags.push(normalized);
+    if (tags.length >= LIMITS.tagsPerTask) break;
+  }
+  return tags;
 }
 
 /**
  * Repairs persisted/imported task hierarchies:
  *  - drops duplicate task IDs, breaks parent cycles, removes missing parent links
  *  - promotes chains deeper than MAX_SUBTASK_DEPTH to root tasks
- *  - makes subtasks inherit their root list and clears root-only fields (tags/due date)
+ *  - clears root-only fields (tags/due date) on subtasks
  *  - forces every descendant of a done task to done, with valid completion timestamps
  */
 export function sanitizeData(data: AppData): AppData {
   const now = new Date().toISOString();
-  const hasInbox = data.lists.some((list) => list.id === INBOX_ID);
-  const lists = hasInbox
-    ? data.lists.filter((list, index, all) => all.findIndex((l) => l.id === list.id) === index)
-    : [createInboxList(now), ...data.lists.slice(0, LIMITS.lists - 1)];
 
-  const listIds = new Set(lists.map((list) => list.id));
   const baseTasks = data.tasks
     .filter((task, index, all) => all.findIndex((t) => t.id === task.id) === index)
     .slice(0, LIMITS.tasks)
@@ -199,7 +149,6 @@ export function sanitizeData(data: AppData): AppData {
       description: (task.description ?? '').slice(0, LIMITS.taskDescription),
       parentId:
         typeof task.parentId === 'string' && task.parentId.length > 0 ? task.parentId : null,
-      listId: listIds.has(task.listId) ? task.listId : INBOX_ID,
       dueDate: task.dueDate === null || isValidDateString(task.dueDate) ? task.dueDate : null,
       tags: cleanTags(task.tags),
       completedAt: isValidTimestamp(task.completedAt) ? task.completedAt : null,
@@ -244,27 +193,11 @@ export function sanitizeData(data: AppData): AppData {
 
   for (const task of baseTasks) resolveNode(task.id, new Set());
 
-  function findRoot(id: string): Task {
-    let current = byId.get(id) as Task;
-    const guard = new Set<string>();
-    while (guard.size <= MAX_SUBTASK_DEPTH + 1) {
-      guard.add(current.id);
-      const parentId = resolved.get(current.id)?.parentId ?? null;
-      if (!parentId) break;
-      const parent = byId.get(parentId);
-      if (!parent || guard.has(parent.id)) break;
-      current = parent;
-    }
-    return current;
-  }
-
   const normalized = new Map<string, Task>();
 
   for (const task of baseTasks) {
     const resolution = resolved.get(task.id) ?? { parentId: null, depth: 0 };
     const isSubtask = resolution.parentId !== null;
-    const root = findRoot(task.id);
-    const rootListId = listIds.has(root.listId) ? root.listId : INBOX_ID;
     let status = task.status;
     let completedAt = task.completedAt;
 
@@ -277,7 +210,6 @@ export function sanitizeData(data: AppData): AppData {
     normalized.set(task.id, {
       ...task,
       parentId: resolution.parentId,
-      listId: rootListId,
       status,
       completedAt,
       tags: isSubtask ? [] : task.tags,
@@ -304,7 +236,6 @@ export function sanitizeData(data: AppData): AppData {
 
   return {
     version: data.version,
-    lists,
     tasks: baseTasks.map((task) => normalized.get(task.id) as Task),
   };
 }

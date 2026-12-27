@@ -3,7 +3,6 @@ import {
   CalendarRange,
   CircleCheck,
   Inbox,
-  List as ListIcon,
   Plus,
   Sparkles,
   Tag as TagIcon,
@@ -15,12 +14,7 @@ import {
   formatUpcomingHeading,
   formatWeekdayDate,
 } from '../lib/dates';
-import {
-  getInboxList,
-  getTasksForView,
-  groupTasksByDate,
-  splitTodayTasks,
-} from '../lib/selectors';
+import { getTasksForView, groupTasksByDate, splitTodayTasks } from '../lib/selectors';
 import type { AppData, Task, View } from '../types';
 import { EmptyState } from './EmptyState';
 import { Kbd } from './Kbd';
@@ -49,7 +43,7 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
   switch (view.kind) {
     case 'inbox':
       return {
-        title: getInboxList(data.lists).name,
+        title: 'Inbox',
         subtitle: tasks.length === 0 ? 'Nothing open' : `${countLabel} open`,
         icon: <Inbox size={17} aria-hidden="true" />,
       };
@@ -78,14 +72,6 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
         subtitle: tasks.length === 0 ? 'No history yet' : `${tasks.length} completed`,
         icon: <CircleCheck size={17} aria-hidden="true" />,
       };
-    case 'list': {
-      const list = data.lists.find((entry) => entry.id === view.listId);
-      return {
-        title: list?.name ?? 'List',
-        subtitle: tasks.length === 0 ? 'Nothing open' : `${countLabel} open`,
-        icon: <ListIcon size={17} aria-hidden="true" />,
-      };
-    }
     case 'tag':
       return {
         title: `#${view.tag}`,
@@ -170,10 +156,8 @@ function SectionHeader({ label, count, tone = 'default' }: SectionHeaderProps) {
 
 interface TaskRowsProps {
   tasks: Task[];
-  data: AppData;
   allTasks: Task[];
   today: string;
-  showList: boolean;
   onOpenTask: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task) => void;
@@ -183,10 +167,8 @@ interface TaskRowsProps {
 
 function TaskRows({
   tasks,
-  data,
   allTasks,
   today,
-  showList,
   onOpenTask,
   onAddSubtask,
   onToggleTask,
@@ -200,9 +182,7 @@ function TaskRows({
           key={task.id}
           task={task}
           allTasks={allTasks}
-          lists={data.lists}
           today={today}
-          showList={showList}
           onOpen={onOpenTask}
           onAddSubtask={onAddSubtask}
           onToggle={onToggleTask}
@@ -241,7 +221,6 @@ export function TaskViewContent({
 }: TaskViewContentProps) {
   const tasks = getTasksForView(data, view, today);
   const rowProps = {
-    data,
     allTasks: data.tasks,
     today,
     onOpenTask,
@@ -322,16 +301,6 @@ export function TaskViewContent({
             description="Check off a task and it will land here, ready to revisit or restore."
           />
         );
-      case 'list':
-        return (
-          <EmptyState
-            icon={<ListIcon size={27} strokeWidth={1.6} />}
-            title="This list is empty"
-            description="Add a task to start filling it up. You can always move it later from the task's details."
-          >
-            <AddButton />
-          </EmptyState>
-        );
       case 'tag':
         return (
           <EmptyState
@@ -347,17 +316,16 @@ export function TaskViewContent({
 
   switch (view.kind) {
     case 'inbox':
-    case 'list':
     case 'tag':
-      return <TaskRows {...rowProps} tasks={tasks} showList={view.kind === 'tag'} />;
+      return <TaskRows {...rowProps} tasks={tasks} />;
 
     case 'completed':
-      return <TaskRows {...rowProps} tasks={tasks} showList />;
+      return <TaskRows {...rowProps} tasks={tasks} />;
 
     case 'today': {
       const { overdue, today: dueToday } = splitTodayTasks(tasks, today);
       if (overdue.length === 0) {
-        return <TaskRows {...rowProps} tasks={dueToday} showList />;
+        return <TaskRows {...rowProps} tasks={dueToday} />;
       }
       return (
         <>
@@ -365,14 +333,14 @@ export function TaskViewContent({
             <div id="overdue-heading">
               <SectionHeader label="Overdue" count={overdue.length} tone="danger" />
             </div>
-            <TaskRows {...rowProps} tasks={overdue} showList />
+            <TaskRows {...rowProps} tasks={overdue} />
           </section>
           {dueToday.length > 0 && (
             <section aria-labelledby="today-heading" className="mt-5">
               <div id="today-heading">
                 <SectionHeader label="Today" count={dueToday.length} />
               </div>
-              <TaskRows {...rowProps} tasks={dueToday} showList />
+              <TaskRows {...rowProps} tasks={dueToday} />
             </section>
           )}
         </>
@@ -389,7 +357,7 @@ export function TaskViewContent({
                 label={formatUpcomingHeading(group.date, today)}
                 count={group.tasks.length}
               />
-              <TaskRows {...rowProps} tasks={group.tasks} showList />
+              <TaskRows {...rowProps} tasks={group.tasks} />
             </section>
           ))}
         </div>

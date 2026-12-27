@@ -6,8 +6,6 @@ export const LIMITS = {
   /** Limits kept for validating legacy (version 1) embedded subtask backups. */
   subtaskTitle: 300,
   subtasksPerTask: 50,
-  listName: 80,
-  lists: 200,
   tasks: 10_000,
   backupBytes: 5 * 1024 * 1024,
 } as const;
@@ -20,5 +18,3 @@ export const DB_VERSION = 1;
 export const STORE_NAME = 'state';
 export const STORAGE_KEY = 'app-data';
 export const BROADCAST_CHANNEL = 'tasks-ui-sync';
-
-export const INBOX_DEFAULT_NAME = 'Inbox';

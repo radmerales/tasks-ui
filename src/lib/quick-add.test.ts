@@ -3,12 +3,18 @@ import {
   appendText,
   appendWord,
   collectTagSuggestions,
+  consumePlainTextValue,
   consumeQuickAddValue,
+  filterDateSuggestions,
   filterTagSuggestions,
+  finalizePlainTextTitle,
   finalizeQuickAdd,
+  getActiveDateQuery,
   getActiveTagQuery,
+  getDateSuggestions,
   removeLastCharacter,
   removeTagAt,
+  resolveDateToken,
   type QuickAddSegment,
 } from './quick-add';
 import { createSampleData } from './sample-data';
@@ -33,6 +39,7 @@ describe('quick add segments', () => {
     expect(one).toEqual([{ kind: 'tag', tag: 'work' }]);
     expect(appendWord(one, '#work')).toEqual(one);
     expect(appendWord([], '#Café')).toEqual([{ kind: 'tag', tag: 'café' }]);
+    expect(appendWord([], '#Work/Client')).toEqual([{ kind: 'tag', tag: 'work/client' }]);
 
     // Invalid tag tokens stay as plain text.
     expect(appendWord([], '#123')).toEqual([{ kind: 'text', value: '#123' }]);
@@ -158,6 +165,42 @@ describe('quick add segments', () => {
     ]);
     expect(removeTagAt(segments, 1)).toBe(segments);
   });
+
+  it('resolves committed @date tokens into due dates and removes them from the title', () => {
+    const consumed = consumeQuickAddValue([], 'Buy milk @today ', { today: TODAY });
+    expect(consumed).toEqual({
+      segments: [{ kind: 'text', value: 'Buy milk  ' }],
+      pending: '',
+      dueDate: TODAY,
+    });
+
+    expect(finalizeQuickAdd(consumed.segments, 'later', { today: TODAY })).toMatchObject({
+      title: 'Buy milk later',
+      tags: [],
+    });
+
+    expect(finalizeQuickAdd([], '@tomorrow', { today: TODAY })).toMatchObject({
+      title: '',
+      dueDate: '2026-12-28',
+    });
+    expect(finalizeQuickAdd([], '@nextweek', { today: TODAY })).toMatchObject({
+      dueDate: '2027-01-03',
+    });
+    expect(finalizeQuickAdd([], '@notadate', { today: TODAY })).toMatchObject({
+      title: '@notadate',
+    });
+    // Without a today context, legacy behavior leaves the token as plain text.
+    expect(finalizeQuickAdd([], '@today')).toMatchObject({ title: '@today' });
+  });
+
+  it('consumes subtask input as plain text without tag or date parsing', () => {
+    const consumed = consumePlainTextValue([], 'Draft #work @today notes');
+    expect(consumed.pending).toBe('notes');
+    expect(finalizePlainTextTitle(consumed.segments, consumed.pending)).toBe(
+      'Draft #work @today notes',
+    );
+    expect(finalizePlainTextTitle([], '  Ship it  ')).toBe('Ship it');
+  });
 });
 
 describe('tag suggestions', () => {
@@ -170,6 +213,7 @@ describe('tag suggestions', () => {
     expect(getActiveTagQuery('#wo')).toBe('wo');
     expect(getActiveTagQuery('#Deep_Work-2')).toBe('Deep_Work-2');
     expect(getActiveTagQuery('#café')).toBe('café');
+    expect(getActiveTagQuery('#Work/Client')).toBe('Work/Client');
   });
 
   it('collects all known tags ordered by open usage then name', () => {
@@ -224,5 +268,63 @@ describe('tag suggestions', () => {
       'alpha',
       'alphabet',
     ]);
+  });
+});
+
+describe('date suggestions', () => {
+  it('builds Today, Tomorrow, This weekend, Next week, and Next month in order', () => {
+    const suggestions = getDateSuggestions(TODAY);
+    expect(suggestions.map((suggestion) => [suggestion.label, suggestion.date])).toEqual([
+      ['Today', '2026-12-27'],
+      ['Tomorrow', '2026-12-28'],
+      ['This weekend', '2026-12-27'],
+      ['Next week', '2027-01-03'],
+      ['Next month', '2027-01-27'],
+    ]);
+  });
+
+  it('detects an active @date query, including a lone @', () => {
+    expect(getActiveDateQuery('')).toBeNull();
+    expect(getActiveDateQuery('word')).toBeNull();
+    expect(getActiveDateQuery('word@today')).toBeNull();
+    expect(getActiveDateQuery('@today!')).toBeNull();
+    expect(getActiveDateQuery('@')).toBe('');
+    expect(getActiveDateQuery('@tom')).toBe('tom');
+    expect(getActiveDateQuery('@next-week')).toBe('next-week');
+  });
+
+  it('filters date suggestions with prefix matches first, then substring matches', () => {
+    const suggestions = getDateSuggestions(TODAY);
+    expect(filterDateSuggestions(suggestions, '').map((s) => s.label)).toEqual(
+      suggestions.map((s) => s.label),
+    );
+    expect(filterDateSuggestions(suggestions, 'to').map((s) => s.label)).toEqual([
+      'Today',
+      'Tomorrow',
+    ]);
+    expect(filterDateSuggestions(suggestions, 'tom').map((s) => s.label)).toEqual(['Tomorrow']);
+    expect(filterDateSuggestions(suggestions, 'next').map((s) => s.label)).toEqual([
+      'Next week',
+      'Next month',
+    ]);
+    expect(filterDateSuggestions(suggestions, 'nextw').map((s) => s.label)).toEqual([
+      'Next week',
+    ]);
+    expect(filterDateSuggestions(suggestions, 'week').map((s) => s.label)).toEqual([
+      'This weekend',
+      'Next week',
+    ]);
+    expect(filterDateSuggestions(suggestions, 'zzz')).toEqual([]);
+  });
+
+  it('resolves exact compact date tokens', () => {
+    expect(resolveDateToken('@today', TODAY)).toBe('2026-12-27');
+    expect(resolveDateToken('@Tomorrow', TODAY)).toBe('2026-12-28');
+    expect(resolveDateToken('@weekend', TODAY)).toBe('2026-12-27');
+    expect(resolveDateToken('@thisweekend', TODAY)).toBe('2026-12-27');
+    expect(resolveDateToken('@nextweek', TODAY)).toBe('2027-01-03');
+    expect(resolveDateToken('@next-month', TODAY)).toBe('2027-01-27');
+    expect(resolveDateToken('@next', TODAY)).toBeNull();
+    expect(resolveDateToken('today', TODAY)).toBeNull();
   });
 });

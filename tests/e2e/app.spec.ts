@@ -166,7 +166,7 @@ test.describe('Tasks UI', () => {
     await expect(editor.getByRole('button', { name: 'Remove tag #work' })).toBeVisible();
     await expect(input).toHaveValue('');
     await expect(input).toBeFocused();
-    await expect(page.getByTestId('task-row')).toHaveCount(3);
+    await expect(page.getByTestId('task-row')).toHaveCount(8);
 
     // Space ends suggestions, turns the typed hashtag into a pill, and adds a space so
     // the next word stays separated in the title.
@@ -192,6 +192,89 @@ test.describe('Tasks UI', () => {
     await expect(createdRow.getByText('#per', { exact: true })).toBeVisible();
     await expect(page.getByTestId('nav-tag-per')).toBeVisible();
     await expect(editor.getByRole('button', { name: /Remove tag/ })).toHaveCount(0);
+  });
+
+  test('quick add offers keyboard-driven @date suggestions and applies the due date', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+
+    const input = page.getByLabel('Task title');
+    const quickAdd = page.getByTestId('quick-add');
+    const suggestions = page.getByTestId('date-suggestions');
+    const listbox = page.getByRole('listbox', { name: 'Date suggestions' });
+
+    // Typing @ opens date presets from Today through Next month.
+    await input.pressSequentially('Plan launch @');
+    await expect(suggestions).toBeVisible();
+    await expect(listbox).toBeVisible();
+    const options = suggestions.getByRole('option');
+    await expect(options).toHaveCount(5);
+    await expect(options.nth(0)).toContainText('Today');
+    await expect(options.nth(1)).toContainText('Tomorrow');
+    await expect(options.nth(2)).toContainText('This weekend');
+    await expect(options.nth(3)).toContainText('Next week');
+    await expect(options.nth(4)).toContainText('Next month');
+    await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect(input).toHaveAttribute('aria-expanded', 'true');
+    await expect(input).toHaveAttribute('aria-activedescendant', 'quick-add-date-option-0');
+
+    // Tab and arrow keys cycle through date suggestions without moving focus.
+    await page.keyboard.press('Tab');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowUp');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+
+    // Enter selects the highlighted date, updates the due chip, and keeps quick add open.
+    await page.keyboard.press('Enter');
+    await expect(suggestions).toBeHidden();
+    await expect(quickAdd).toBeVisible();
+    await expect(input).toHaveValue('');
+    await expect(input).toBeFocused();
+    await expect(page.getByRole('button', { name: /Due Today\. Change due date/ })).toBeVisible();
+    await expect(page.getByTestId('task-row')).toHaveCount(0);
+
+    // Typing narrows the list; Space accepts the highlighted date suggestion.
+    await input.pressSequentially('@tom');
+    await expect(suggestions).toBeVisible();
+    await expect(options).toHaveCount(1);
+    await expect(options.first()).toContainText('Tomorrow');
+    await page.keyboard.press('Space');
+    await expect(suggestions).toBeHidden();
+    await expect(input).toHaveValue('');
+    await expect(page.getByRole('button', { name: /Due Tomorrow\. Change due date/ })).toBeVisible();
+
+    // Compact tokens like @nextweek also resolve and update the due date.
+    await input.pressSequentially('@nextweek');
+    await expect(suggestions).toBeVisible();
+    await expect(options).toHaveCount(1);
+    await expect(options.first()).toContainText('Next week');
+    await page.keyboard.press('Enter');
+    await expect(suggestions).toBeHidden();
+    await expect(
+      page.getByRole('button', { name: /Due (?!Today|Tomorrow).*Change due date/ }),
+    ).toBeVisible();
+
+    // The @ tokens are left out of the task title and the selected date is saved.
+    await input.pressSequentially('now');
+    await page.keyboard.press('Enter');
+    const createdRow = page.getByTestId('task-row').filter({ hasText: 'Plan launch now' });
+    await expect(createdRow).toBeVisible();
+    await expect(createdRow).not.toContainText('@');
+    await expect(createdRow).not.toContainText('Today');
+    await expect(createdRow).not.toContainText('Tomorrow');
   });
 
   test('/ opens the command panel with keyboard navigation and runs commands', async ({ page }) => {
@@ -240,7 +323,10 @@ test.describe('Tasks UI', () => {
   test('sample tasks, Today, Upcoming, completion with undo, and Completed view', async ({ page }) => {
     await openFresh(page);
     await loadSamples(page);
-    await expect(page.getByTestId('task-row')).toHaveCount(3);
+    // Tags are the only grouping layer, so all open sample root tasks live in Inbox.
+    await expect(page.getByTestId('task-row')).toHaveCount(8);
+    await expect(page.getByTestId('sidebar')).not.toContainText('Lists');
+    await expect(page.getByTestId('add-list-button')).toHaveCount(0);
 
     await page.getByTestId('nav-today').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
@@ -462,49 +548,68 @@ test.describe('Tasks UI', () => {
     await expect(row).toContainText('Jun 15, 2027');
   });
 
-  test('lists can be created, renamed, and deleted with tasks moved to Inbox', async ({ page }) => {
+  test('tags nest with / and nested tags in the sidebar can be collapsed', async ({ page }) => {
     await openFresh(page);
-    await page.getByTestId('add-list-button').click();
-    let dialog = page.getByRole('dialog', { name: 'Add list' });
-    await dialog.getByLabel('List name').fill('Side project');
-    await dialog.getByRole('button', { name: 'Add list' }).click();
-    await expect(dialog).toHaveCount(0);
 
-    const listNav = page.locator('[data-testid^="nav-list-"]').filter({ hasText: 'Side project' });
-    await expect(listNav).toBeVisible();
+    // Lists are gone: tags are the only grouping feature.
+    await expect(page.getByTestId('sidebar')).not.toContainText('Lists');
+    await expect(page.getByTestId('add-list-button')).toHaveCount(0);
 
-    // Duplicate list names are rejected in the dialog.
-    await page.getByTestId('add-list-button').click();
-    dialog = page.getByRole('dialog', { name: 'Add list' });
-    await dialog.getByLabel('List name').fill('side project');
-    await dialog.getByRole('button', { name: 'Add list' }).click();
-    await expect(dialog.getByRole('alert')).toContainText('already exists');
-    await page.keyboard.press('Escape');
-
-    await listNav.click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Side project' })).toBeVisible();
     await page.keyboard.press('t');
-    await page.getByLabel('Task title').fill('Draft roadmap #planning');
+    const input = page.getByLabel('Task title');
+    await input.fill('Client launch #Work/Client ');
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('task-row')).toHaveCount(1);
+    await input.fill('Roadmap review #Work/Client/Urgent ');
+    await page.keyboard.press('Enter');
+    await input.fill('General task #Work ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('task-row')).toHaveCount(3);
+
+    const workNav = page.getByTestId('nav-tag-work');
+    const clientNav = page.getByTestId('nav-tag-work/client');
+    const urgentNav = page.getByTestId('nav-tag-work/client/urgent');
+    const workToggle = page.getByTestId('tag-toggle-work');
+    await expect(workNav).toBeVisible();
+    await expect(clientNav).toBeVisible();
+    await expect(urgentNav).toBeVisible();
+
+    // Parent tag views include nested descendants.
+    await workNav.click();
+    await expect(page.getByRole('heading', { level: 1, name: '#work' })).toBeVisible();
+    await expect(page.getByTestId('task-row')).toHaveCount(3);
+    await clientNav.click();
+    await expect(page.getByRole('heading', { level: 1, name: '#work/client' })).toBeVisible();
+    await expect(page.getByTestId('task-row')).toHaveCount(2);
+
+    // Collapsing a nested tag hides its children in the nav while keeping the parent visible.
+    await expect(workToggle).toHaveAttribute('aria-expanded', 'true');
+    await workToggle.click();
+    await expect(workToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('tag-children-work')).toHaveCount(0);
+    await expect(clientNav).toHaveCount(0);
+    await expect(urgentNav).toHaveCount(0);
+    await expect(workNav).toBeVisible();
+    await workToggle.click();
+    await expect(clientNav).toBeVisible();
+    await page.getByTestId('tag-toggle-work/client').click();
+    await expect(urgentNav).toHaveCount(0);
+    await expect(clientNav).toBeVisible();
+
+    // Typing # supports nested paths from the existing tag tree.
+    await page.keyboard.press('t');
+    await input.pressSequentially('Follow up #work/');
+    const dateSuggestions = page.getByTestId('tag-suggestions');
+    await expect(dateSuggestions).toBeVisible();
+    await expect(page.getByRole('listbox', { name: 'Tag suggestions' }).getByRole('option')).toHaveCount(2);
+    await expect(dateSuggestions.getByRole('option').first()).toContainText('#work/client');
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
-    const actions = page.getByRole('button', { name: 'Actions for list "Side project"' });
-    await actions.click();
-    await page.getByRole('menuitem', { name: 'Rename list' }).click();
-    dialog = page.getByRole('dialog', { name: 'Rename list' });
-    await dialog.getByLabel('List name').fill('Launch');
-    await dialog.getByRole('button', { name: 'Save name' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Launch' })).toBeVisible();
-
-    await page.getByRole('button', { name: 'Actions for list "Launch"' }).click();
-    await page.getByRole('menuitem', { name: 'Delete list' }).click();
-    const confirm = page.getByRole('dialog', { name: 'Delete list “Launch”?' });
-    await expect(confirm).toContainText('1 task in this list will be moved to Inbox');
-    await confirm.getByRole('button', { name: 'Delete list' }).click();
-    await expect(confirm).toHaveCount(0);
-    await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
-    await expect(page.getByTestId('task-row').filter({ hasText: 'Draft roadmap' })).toBeVisible();
+    // Nested tags persist in the tree after reload.
+    await page.reload();
+    await expect(page.getByTestId('nav-tag-work/client')).toBeVisible();
+    await expect(page.getByTestId('nav-tag-work/client/urgent')).toBeVisible();
   });
 
   test('task deletion asks for confirmation and supports undo', async ({ page }) => {
@@ -549,14 +654,13 @@ test.describe('Tasks UI', () => {
     const backupPath = await backupDownload.path();
     const backup = JSON.parse(await readFile(backupPath, 'utf8'));
     expect(backup.app).toBe('tasks-ui');
-    expect(backup.version).toBe(2);
-    expect(backup.data.version).toBe(2);
+    expect(backup.version).toBe(3);
+    expect(backup.data.version).toBe(3);
     expect(backup.data.tasks).toHaveLength(15);
-    expect(backup.data.lists.map((list: { name: string }) => list.name)).toEqual([
-      'Inbox',
-      'Work',
-      'Personal',
-    ]);
+    expect(backup.data.lists).toBeUndefined();
+    expect(backup.data.tasks.every((task: { listId?: string }) => task.listId === undefined)).toBe(
+      true,
+    );
     const reviewTask = backup.data.tasks.find(
       (task: { id: string }) => task.id === 'sample-review-brief',
     );
@@ -589,7 +693,7 @@ test.describe('Tasks UI', () => {
       buffer: Buffer.from('{not valid'),
     });
     await expect(page.getByRole('status').filter({ hasText: 'That file is not valid JSON.' })).toBeVisible();
-    await expect(page.getByTestId('task-row')).toHaveCount(3);
+    await expect(page.getByTestId('task-row')).toHaveCount(8);
 
     // Valid import: edit the exported backup and confirm replacement.
     backup.data.tasks = backup.data.tasks.map(
@@ -602,7 +706,6 @@ test.describe('Tasks UI', () => {
       description: '',
       tags: ['imported'],
       dueDate: null,
-      listId: 'inbox',
       parentId: null,
       status: 'todo',
       completedAt: null,
@@ -621,8 +724,9 @@ test.describe('Tasks UI', () => {
     });
 
     const confirm = page.getByRole('dialog', { name: 'Replace your current data?' });
-    await expect(confirm).toContainText('9 tasks, 6 subtasks, 3 lists');
-    await expect(confirm).toContainText('10 tasks, 6 subtasks, 3 lists');
+    await expect(confirm).toContainText('9 tasks, 6 subtasks');
+    await expect(confirm).toContainText('10 tasks, 6 subtasks');
+    await expect(confirm).not.toContainText('list');
     await confirm.getByRole('button', { name: 'Replace data' }).click();
     await expect(confirm).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
@@ -684,7 +788,7 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('quick add date picker, list selector, and redirect from Completed', async ({ page }) => {
+  test('quick add date picker, no list selector, and redirect from Completed', async ({ page }) => {
     await openFresh(page);
     await loadSamples(page);
 
@@ -695,6 +799,7 @@ test.describe('Tasks UI', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
     const input = page.getByLabel('Task title');
     await expect(input).toBeFocused();
+    await expect(page.getByRole('button', { name: /^List:/ })).toHaveCount(0);
 
     // Due date popover quick option.
     await page.getByRole('button', { name: 'Set a due date' }).click();
@@ -703,23 +808,15 @@ test.describe('Tasks UI', () => {
     await datePopover.getByRole('button', { name: 'Tomorrow' }).click();
     await expect(page.getByRole('button', { name: /Due Tomorrow/ })).toBeVisible();
 
-    // List selector: choose the Work list; the task is filed there.
-    await page.getByRole('button', { name: 'List: Inbox' }).click();
-    await page.getByRole('menuitem', { name: 'Work' }).click();
-    await expect(page.getByRole('button', { name: 'List: Work' })).toBeVisible();
-
     await input.fill('Send status update #Work ');
     await page.keyboard.press('Enter');
-    await expect(
-      page.getByRole('status').filter({ hasText: "Task added to Work. It isn't visible in this view." }),
-    ).toBeVisible();
+    await expect(page.getByTestId('task-row')).toHaveCount(9);
     await page.keyboard.press('Escape');
 
-    await page.getByTestId('nav-list-list-work').click();
     const row = page.getByTestId('task-row').filter({ hasText: 'Send status update' });
     await expect(row).toBeVisible();
     await expect(row).toContainText('Tomorrow');
-    await expect(page.getByTestId('nav-list-list-work')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
   });
 
   test('subtasks are task elements: cycle from the row, edit their own pop-up, add nested subtasks, and persist', async ({
@@ -766,8 +863,9 @@ test.describe('Tasks UI', () => {
     );
     // Root-only fields are not shown on a subtask editor.
     await expect(dialog.getByLabel('Due date', { exact: true })).toHaveCount(0);
-    await expect(dialog.getByLabel('List', { exact: true })).toHaveCount(0);
     await expect(dialog.getByLabel('Tags', { exact: true })).toHaveCount(0);
+    // Lists are removed from task details entirely.
+    await expect(dialog.getByLabel('List', { exact: true })).toHaveCount(0);
 
     await dialog.getByLabel('Title', { exact: true }).fill('Leave comments on the plan');
     await dialog.getByLabel('Description').fill('Focus on milestone dates.');
@@ -946,6 +1044,14 @@ test.describe('Tasks UI', () => {
     const children = legacy.data.tasks.filter((task: { parentId: string | null }) => task.parentId !== null);
     legacy.version = 1;
     legacy.data.version = 1;
+    legacy.data.lists = [
+      {
+        id: 'inbox',
+        name: 'Inbox',
+        createdAt: '2026-12-27T10:00:00.000Z',
+        updatedAt: '2026-12-27T10:00:00.000Z',
+      },
+    ];
     legacy.data.tasks = roots.map((root: Record<string, unknown>) => {
       const subtasks = children
         .filter((child: { parentId: string }) => child.parentId === root.id)
@@ -958,7 +1064,7 @@ test.describe('Tasks UI', () => {
           createdAt: child.createdAt,
         }));
       const { parentId: _parentId, status, ...rest } = root;
-      const legacyRoot = { ...rest, completed: status === 'done' };
+      const legacyRoot = { ...rest, listId: 'inbox', completed: status === 'done' };
       return subtasks.length > 0 ? { ...legacyRoot, subtasks } : legacyRoot;
     });
 
@@ -973,8 +1079,9 @@ test.describe('Tasks UI', () => {
     const replace = page.getByRole('dialog', { name: 'Replace your current data?' });
     await replace.getByRole('button', { name: 'Replace data' }).click();
 
-    // v1 embedded subtasks became their own open task elements (todo) and task counts stay intact.
-    await expect(page.getByTestId('task-row')).toHaveCount(3);
+    // v1 embedded subtasks became their own open task elements (todo) and lists are discarded.
+    await expect(page.getByTestId('task-row')).toHaveCount(8);
+    await expect(page.getByTestId('sidebar')).not.toContainText('Lists');
     const migratedRow = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });
     await expect(migratedRow.getByTestId('subtask-progress')).toHaveText('1/2');
     await expect(migratedRow.getByTestId('subtask-row')).toHaveCount(1);
@@ -984,7 +1091,7 @@ test.describe('Tasks UI', () => {
     await expect(migratedRow.getByTestId('subtask-status')).toHaveAttribute('data-status', 'todo');
   });
 
-  test('Ctrl+Enter starts subtasks from quick add and moves from a subtask to a main-task sibling', async ({
+  test('Ctrl+Enter adds subtasks inline in the task addition area without opening a pop-up', async ({
     page,
   }) => {
     await openFresh(page);
@@ -993,67 +1100,54 @@ test.describe('Tasks UI', () => {
     await quickAddInput.fill('Launch plan');
     await quickAddInput.press('Control+Enter');
 
-    // Quick add created the root task and jumped straight into its subtask composer.
-    let dialog = page.getByRole('dialog', { name: 'Task details' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Launch plan');
-    let composer = dialog.getByLabel('Add a subtask');
-    await expect(composer).toBeFocused();
-    await expect(composer).toHaveValue('');
+    // The main task is created and quick add switches inline to subtask mode — no pop-up.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const quickAdd = page.getByTestId('quick-add');
+    await expect(quickAdd).toBeVisible();
+    const modeBanner = page.getByTestId('quick-add-subtask-mode');
+    await expect(modeBanner).toContainText('Launch plan');
+    let subtaskInput = page.getByLabel('Subtask title');
+    await expect(subtaskInput).toBeFocused();
+    await expect(subtaskInput).toHaveValue('');
+    await expect(page.getByTestId('task-row')).toHaveCount(1);
 
-    // Enter adds a child of the current task (the main task here).
-    await composer.fill('Phase one');
-    await composer.press('Enter');
-    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(1);
-    await expect(composer).toBeFocused();
-    await expect(composer).toHaveValue('');
-
-    // Ctrl+Enter on the main task's own composer adds another subtask under it and stays here.
-    await composer.fill('Phase two');
-    await composer.press('Control+Enter');
-    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(2);
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('0/2 done');
-    await expect(dialog.getByRole('heading', { name: 'Subtasks' })).toBeVisible();
-    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Launch plan');
-    await expect(composer).toBeFocused();
-    await expect(composer).toHaveValue('');
-
-    // Open the Phase one subtask: Enter nests a detail inside it.
-    await dialog.getByRole('button', { name: 'Edit subtask "Phase one"' }).click();
-    dialog = page.getByRole('dialog', { name: 'Subtask details' });
-    await expect(dialog.getByTestId('subtask-parent-context')).toContainText(
-      'Subtask of Launch plan',
-    );
-    composer = dialog.getByLabel('Add a subtask');
-    await composer.fill('Phase one detail');
-    await composer.press('Enter');
-    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(1);
-    await expect(dialog.getByTestId('detail-subtask-row')).toContainText('Phase one detail');
-
-    // Ctrl+Enter inside a subtask must NOT nest a child under Phase one. It creates
-    // another subtask of the main task and moves the pop-up into that new sibling.
-    await composer.fill('Phase three');
-    await composer.press('Control+Enter');
-    dialog = page.getByRole('dialog', { name: 'Subtask details' });
-    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Phase three');
-    await expect(dialog.getByLabel('Title', { exact: true })).toBeFocused();
-    await expect(dialog.getByTestId('subtask-parent-context')).toContainText(
-      'Subtask of Launch plan',
-    );
-    await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(0);
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Close task details' }).click();
+    // Enter adds a child under the main task and stays in inline subtask mode.
+    await subtaskInput.fill('Phase one');
+    await subtaskInput.press('Enter');
+    await expect(subtaskInput).toHaveValue('');
+    await expect(subtaskInput).toBeFocused();
+    await expect(page.getByTestId('quick-add-subtask-count')).toHaveText('1 added');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // Tree shape: Phase three sits under Launch plan after Phase two, not inside Phase one.
+    // Ctrl+Enter adds another sibling under the main task, never a child of the previous subtask.
+    await subtaskInput.fill('Phase two');
+    await subtaskInput.press('Control+Enter');
+    await expect(page.getByTestId('quick-add-subtask-count')).toHaveText('2 added');
+    await expect(subtaskInput).toHaveValue('');
+    await expect(subtaskInput).toBeFocused();
+    await expect(modeBanner).toContainText('Launch plan');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Subtask input is plain text: #tags and @dates are not parsed while adding subtasks.
+    await subtaskInput.fill('Phase three #client @today');
+    await subtaskInput.press('Control+Enter');
+    await expect(page.getByTestId('quick-add-subtask-count')).toHaveText('3 added');
+
+    // Leaving subtask mode returns to normal quick add; pop-ups were never opened.
+    await modeBanner.getByRole('button', { name: 'Done' }).click();
+    await expect(modeBanner).toHaveCount(0);
+    await expect(page.getByLabel('Task title')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(quickAdd).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
     const rootRow = page.getByTestId('task-row').filter({ hasText: 'Launch plan' });
     await expect(rootRow).toBeVisible();
-    await expect(rootRow.getByTestId('subtask-progress')).toHaveText('0/4');
+    await expect(rootRow.getByTestId('subtask-progress')).toHaveText('0/3');
     await expect(rootRow.getByTestId('subtask-title')).toHaveText([
       'Phase one',
-      'Phase one detail',
       'Phase two',
-      'Phase three',
+      'Phase three #client @today',
     ]);
   });
 
@@ -1121,6 +1215,11 @@ test.describe('Tasks UI', () => {
     await page.getByLabel('Task title').fill('Plan #w');
     await expect(page.getByTestId('tag-suggestions')).toBeVisible();
     await check('Quick Add with tag suggestions');
+    await page.keyboard.press('Escape');
+    await page.getByLabel('Task title').fill('');
+    await page.getByLabel('Task title').pressSequentially('@');
+    await expect(page.getByTestId('date-suggestions')).toBeVisible();
+    await check('Quick Add with date suggestions');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('quick-add')).toHaveCount(0);

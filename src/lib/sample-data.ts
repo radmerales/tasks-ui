@@ -1,7 +1,6 @@
 import { addDays } from './dates';
-import { createInboxList } from './selectors';
-import type { AppData, Task, TaskList } from '../types';
-import { DATA_VERSION, INBOX_ID } from '../types';
+import type { AppData, Task } from '../types';
+import { DATA_VERSION } from '../types';
 
 /**
  * A small, realistic starter set shown only when the user explicitly asks for it.
@@ -11,24 +10,6 @@ import { DATA_VERSION, INBOX_ID } from '../types';
 export function createSampleData(today: string, now: Date = new Date()): AppData {
   const stamp = (offsetMinutes: number) =>
     new Date(now.getTime() - offsetMinutes * 60_000).toISOString();
-
-  const inbox = createInboxList(stamp(600));
-
-  const lists: TaskList[] = [
-    inbox,
-    {
-      id: 'list-work',
-      name: 'Work',
-      createdAt: stamp(500),
-      updatedAt: stamp(500),
-    },
-    {
-      id: 'list-personal',
-      name: 'Personal',
-      createdAt: stamp(490),
-      updatedAt: stamp(490),
-    },
-  ];
 
   function rootTask(
     task: Omit<Task, 'parentId' | 'tags' | 'description' | 'dueDate' | 'completedAt'> & {
@@ -51,7 +32,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
   function step(
     id: string,
     parentId: string,
-    listId: string,
     title: string,
     order: number,
     createdOffset: number,
@@ -64,7 +44,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       description: '',
       tags: [],
       dueDate: null,
-      listId,
       parentId,
       status,
       completedAt: completedOffset === null ? null : stamp(completedOffset),
@@ -81,7 +60,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       description: 'Skim the brief and leave comments before the afternoon check-in.',
       tags: ['work', 'focus'],
       dueDate: today,
-      listId: INBOX_ID,
       status: 'todo',
       createdAt: stamp(95),
       updatedAt: stamp(95),
@@ -90,7 +68,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
     step(
       'sample-step-read-summary',
       'sample-review-brief',
-      INBOX_ID,
       'Read the executive summary',
       1,
       94,
@@ -99,7 +76,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
     step(
       'sample-step-leave-comments',
       'sample-review-brief',
-      INBOX_ID,
       'Leave comments on the timeline',
       2,
       94,
@@ -109,7 +85,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       title: 'Book dentist appointment',
       description: 'Ask about a morning slot next week.',
       tags: ['health'],
-      listId: INBOX_ID,
       status: 'todo',
       createdAt: stamp(80),
       updatedAt: stamp(80),
@@ -121,7 +96,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       description: 'Milk, eggs, spinach, coffee beans, and something for dinner.',
       tags: ['errands'],
       dueDate: addDays(today, 1),
-      listId: INBOX_ID,
       status: 'todo',
       createdAt: stamp(65),
       updatedAt: stamp(65),
@@ -130,19 +104,17 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
     step(
       'sample-step-pantry',
       'sample-groceries',
-      INBOX_ID,
       "Check what's already in the pantry",
       1,
       64,
     ),
-    step('sample-step-dinner', 'sample-groceries', INBOX_ID, 'Pick a dinner recipe', 2, 64),
+    step('sample-step-dinner', 'sample-groceries', 'Pick a dinner recipe', 2, 64),
     rootTask({
       id: 'sample-demo',
       title: 'Prepare sprint demo',
       description: 'Pick three highlights and rehearse the walkthrough once.',
       tags: ['work', 'focus'],
       dueDate: addDays(today, 2),
-      listId: 'list-work',
       status: 'doing',
       createdAt: stamp(300),
       updatedAt: stamp(300),
@@ -153,7 +125,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       title: 'Reply to design feedback',
       tags: ['work'],
       dueDate: today,
-      listId: 'list-work',
       status: 'doing',
       createdAt: stamp(250),
       updatedAt: stamp(250),
@@ -165,7 +136,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       description: 'Check the trail map and pick a spot for lunch.',
       tags: ['personal', 'weekend'],
       dueDate: addDays(today, 4),
-      listId: 'list-personal',
       status: 'todo',
       createdAt: stamp(180),
       updatedAt: stamp(180),
@@ -176,7 +146,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       title: 'Call Mom',
       tags: ['personal'],
       dueDate: today,
-      listId: 'list-personal',
       status: 'todo',
       createdAt: stamp(120),
       updatedAt: stamp(120),
@@ -186,7 +155,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       id: 'sample-water-plants',
       title: 'Water the plants',
       tags: ['home'],
-      listId: 'list-personal',
       status: 'todo',
       createdAt: stamp(110),
       updatedAt: stamp(110),
@@ -198,7 +166,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       description: 'Add the two latest case studies.',
       tags: ['personal'],
       dueDate: addDays(today, -2),
-      listId: 'list-personal',
       status: 'done',
       completedAt: stamp(60 * 26),
       createdAt: stamp(400),
@@ -208,7 +175,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
     step(
       'sample-step-case-study',
       'sample-portfolio',
-      'list-personal',
       'Add the design system case study',
       1,
       420,
@@ -217,7 +183,6 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
     step(
       'sample-step-about-page',
       'sample-portfolio',
-      'list-personal',
       'Refresh the About page',
       2,
       420,
@@ -225,5 +190,5 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
     ),
   ];
 
-  return { version: DATA_VERSION, lists, tasks };
+  return { version: DATA_VERSION, tasks };
 }

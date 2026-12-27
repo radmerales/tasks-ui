@@ -1,11 +1,8 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
 import {
   CalendarDays,
-  Check,
-  ChevronDown,
   CornerDownLeft,
-  List as ListIcon,
+  ListTree,
   Plus,
   X,
 } from 'lucide-react';
@@ -20,63 +17,55 @@ import {
 } from 'react';
 import { cn } from '../lib/cn';
 import { LIMITS } from '../lib/constants';
-import { addDays, formatDueLabel, isValidDateString } from '../lib/dates';
+import { addDays, formatDueLabel, formatWeekdayDate, isValidDateString } from '../lib/dates';
 import {
   collectTagSuggestions,
+  consumePlainTextValue,
   consumeQuickAddValue,
+  filterDateSuggestions,
   filterTagSuggestions,
+  finalizePlainTextTitle,
   finalizeQuickAdd,
+  getActiveDateQuery,
   getActiveTagQuery,
+  getDateSuggestions,
   removeLastCharacter,
   removeTagAt,
+  type DateSuggestion,
   type QuickAddSegment,
 } from '../lib/quick-add';
 import { useTasks } from '../lib/store';
-import type { Task, TaskList, View } from '../types';
-import { INBOX_ID } from '../types';
+import type { Task, View } from '../types';
 import { Kbd } from './Kbd';
 import { TagPill } from './TagPill';
 
 interface QuickAddProps {
   view: View;
   today: string;
-  lists: TaskList[];
   focusToken: number;
   onClose: () => void;
   onCreated: (task: Task) => void;
-  /** Opens the task details pop-up focused on its "Add a subtask" input. */
-  onOpenSubtasks: (task: Task) => void;
 }
 
-function initialContext(view: View, today: string, lists: TaskList[]) {
+function initialContext(view: View, today: string) {
   switch (view.kind) {
     case 'today':
       return {
-        listId: INBOX_ID as string,
         dueDate: today as string | null,
         tag: null as string | null,
       };
     case 'upcoming':
       return {
-        listId: INBOX_ID as string,
         dueDate: addDays(today, 1) as string | null,
         tag: null as string | null,
       };
     case 'tag':
       return {
-        listId: INBOX_ID as string,
         dueDate: null as string | null,
         tag: view.tag as string | null,
       };
-    case 'list':
-      return {
-        listId: lists.some((list) => list.id === view.listId) ? view.listId : INBOX_ID,
-        dueDate: null as string | null,
-        tag: null as string | null,
-      };
     default:
       return {
-        listId: INBOX_ID as string,
         dueDate: null as string | null,
         tag: null as string | null,
       };
@@ -87,42 +76,74 @@ function contextSegments(tag: string | null): QuickAddSegment[] {
   return tag ? [{ kind: 'tag', tag }] : [];
 }
 
+function dateSuggestionSubtitle(suggestion: DateSuggestion, today: string): string {
+  const weekday = formatWeekdayDate(suggestion.date);
+  const year = suggestion.date.slice(0, 4);
+  return year === today.slice(0, 4) ? weekday : `${weekday}, ${year}`;
+}
+
 export function QuickAdd({
   view,
   today,
-  lists,
   focusToken,
   onClose,
   onCreated,
-  onOpenSubtasks,
 }: QuickAddProps) {
-  const { data, addTask } = useTasks();
-  const initial = useMemo(() => initialContext(view, today, lists), [lists, today, view]);
+  const { data, addTask, addSubtask } = useTasks();
+  const initial = useMemo(() => initialContext(view, today), [today, view]);
 
   const [segments, setSegments] = useState<QuickAddSegment[]>(() =>
     contextSegments(initial.tag),
   );
   const [contextTag, setContextTag] = useState<string | null>(initial.tag);
   const [input, setInput] = useState('');
-  const [listId, setListId] = useState(initial.listId);
   const [dueDate, setDueDate] = useState<string | null>(initial.dueDate);
   const [activeIndex, setActiveIndex] = useState(0);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
   const [focused, setFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** When set, quick add stays inline and adds subtasks directly to this main task. */
+  const [subtaskParent, setSubtaskParent] = useState<Task | null>(null);
+  const [addedSubtaskCount, setAddedSubtaskCount] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
 
   const allSuggestions = useMemo(() => collectTagSuggestions(data.tasks), [data.tasks]);
+  const allDateSuggestions = useMemo(() => getDateSuggestions(today), [today]);
   const activeQuery = getActiveTagQuery(input);
-  const suggestions = useMemo(
+  const activeDateQuery = getActiveDateQuery(input);
+  const tagSuggestions = useMemo(
     () => (activeQuery !== null ? filterTagSuggestions(allSuggestions, activeQuery) : []),
     [activeQuery, allSuggestions],
   );
+  const dateSuggestions = useMemo(
+    () =>
+      activeDateQuery !== null
+        ? filterDateSuggestions(allDateSuggestions, activeDateQuery)
+        : [],
+    [activeDateQuery, allDateSuggestions],
+  );
+  const suggestionMode: 'tag' | 'date' | null = subtaskParent
+    ? null
+    : activeQuery !== null && tagSuggestions.length > 0
+      ? 'tag'
+      : activeDateQuery !== null && dateSuggestions.length > 0
+        ? 'date'
+        : null;
+  const suggestionCount =
+    suggestionMode === 'date'
+      ? dateSuggestions.length
+      : suggestionMode === 'tag'
+        ? tagSuggestions.length
+        : 0;
   const showSuggestions =
-    focused && activeQuery !== null && !suggestionsDismissed && suggestions.length > 0;
-  const highlightedIndex = Math.min(activeIndex, Math.max(0, suggestions.length - 1));
-  const activeSuggestion = showSuggestions ? suggestions[highlightedIndex] : undefined;
+    focused && !suggestionsDismissed && suggestionMode !== null && suggestionCount > 0;
+  const highlightedIndex = Math.min(activeIndex, Math.max(0, suggestionCount - 1));
+  const suggestionListboxId =
+    suggestionMode === 'date' ? 'quick-add-date-listbox' : 'quick-add-tag-listbox';
+  const activeSuggestionId = showSuggestions
+    ? `${suggestionMode === 'date' ? 'quick-add-date' : 'quick-add-tag'}-option-${highlightedIndex}`
+    : undefined;
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -134,9 +155,8 @@ export function QuickAdd({
       `[data-suggestion-index="${highlightedIndex}"]`,
     );
     active?.scrollIntoView?.({ block: 'nearest' });
-  }, [highlightedIndex, showSuggestions]);
+  }, [highlightedIndex, showSuggestions, suggestionMode]);
 
-  const selectedList = lists.find((list) => list.id === listId);
   const dueLabel = dueDate ? formatDueLabel(dueDate, today) : 'Due date';
 
   function focusInput() {
@@ -150,6 +170,38 @@ export function QuickAdd({
         : [...current, { kind: 'tag', tag }],
     );
     setInput('');
+    setActiveIndex(0);
+    setSuggestionsDismissed(false);
+    setError(null);
+    focusInput();
+  }
+
+  function selectDate(date: string) {
+    setDueDate(date);
+    setInput('');
+    setActiveIndex(0);
+    setSuggestionsDismissed(false);
+    setError(null);
+    focusInput();
+  }
+
+  function enterSubtaskMode(task: Task) {
+    setSubtaskParent(task);
+    setAddedSubtaskCount(0);
+    setSegments([]);
+    setInput('');
+    setActiveIndex(0);
+    setSuggestionsDismissed(false);
+    setError(null);
+    focusInput();
+  }
+
+  function exitSubtaskMode() {
+    setSubtaskParent(null);
+    setAddedSubtaskCount(0);
+    setSegments(contextSegments(contextTag));
+    setInput('');
+    setDueDate(initial.dueDate);
     setActiveIndex(0);
     setSuggestionsDismissed(false);
     setError(null);
@@ -177,23 +229,35 @@ export function QuickAdd({
       return;
     }
 
-    const consumed = consumeQuickAddValue(segments, value);
+    if (subtaskParent) {
+      const consumed = consumePlainTextValue(segments, value);
+      setSegments(consumed.segments);
+      setInput(consumed.pending);
+      return;
+    }
+
+    const consumed = consumeQuickAddValue(segments, value, { today });
     setSegments(consumed.segments);
+    if (consumed.dueDate) setDueDate(consumed.dueDate);
     setInput(consumed.pending);
   }
 
   function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
 
-    // Ctrl/Cmd+Enter adds the task and opens its subtask composer right away.
+    // Ctrl/Cmd+Enter starts inline subtask entry, or adds another subtask under the main task.
     if (event.key === 'Enter' && !event.altKey && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      submitQuickAdd(true);
+      if (subtaskParent) {
+        submitSubtask();
+      } else {
+        submitQuickAdd(true);
+      }
       return;
     }
 
     if (showSuggestions) {
-      const count = suggestions.length;
+      const count = suggestionCount;
 
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -215,10 +279,21 @@ export function QuickAdd({
         return;
       }
       if (event.key === 'Enter') {
-        // Select the highlighted tag pill; never submit the task from this branch.
+        // Select the highlighted tag or date; never submit the task from this branch.
         event.preventDefault();
-        const suggestion = suggestions[highlightedIndex];
-        if (suggestion) selectTag(suggestion.name);
+        if (suggestionMode === 'date') {
+          const suggestion = dateSuggestions[highlightedIndex];
+          if (suggestion) selectDate(suggestion.date);
+        } else {
+          const suggestion = tagSuggestions[highlightedIndex];
+          if (suggestion) selectTag(suggestion.name);
+        }
+        return;
+      }
+      if (event.key === ' ' && suggestionMode === 'date') {
+        event.preventDefault();
+        const suggestion = dateSuggestions[highlightedIndex];
+        if (suggestion) selectDate(suggestion.date);
         return;
       }
       if (event.key === 'Escape') {
@@ -245,11 +320,16 @@ export function QuickAdd({
 
   function handleFormSubmit(event: FormEvent) {
     event.preventDefault();
-    submitQuickAdd(false);
+    if (subtaskParent) {
+      submitSubtask();
+    } else {
+      submitQuickAdd(false);
+    }
   }
 
-  function submitQuickAdd(openSubtasks: boolean) {
-    const finalized = finalizeQuickAdd(segments, input);
+  function submitQuickAdd(enterSubtasks: boolean) {
+    const finalized = finalizeQuickAdd(segments, input, { today });
+    const effectiveDueDate = finalized.dueDate ?? dueDate;
 
     if (!finalized.title) {
       setError('Add a title for your task.');
@@ -270,8 +350,7 @@ export function QuickAdd({
     const task = addTask({
       title: finalized.title,
       tags: finalized.tags,
-      dueDate,
-      listId,
+      dueDate: effectiveDueDate,
     });
 
     if (!task) {
@@ -279,6 +358,7 @@ export function QuickAdd({
       return;
     }
 
+    if (finalized.dueDate) setDueDate(finalized.dueDate);
     setSegments(contextSegments(contextTag));
     setInput('');
     setActiveIndex(0);
@@ -286,11 +366,42 @@ export function QuickAdd({
     setError(null);
     onCreated(task);
 
-    if (openSubtasks) {
-      onOpenSubtasks(task);
+    if (enterSubtasks) {
+      // Stay in the task addition area: no pop-up, just inline subtask entry.
+      enterSubtaskMode(task);
     } else {
       focusInput();
     }
+  }
+
+  function submitSubtask() {
+    if (!subtaskParent) return;
+    const title = finalizePlainTextTitle(segments, input);
+
+    if (!title) {
+      setError('Add a title for your subtask.');
+      focusInput();
+      return;
+    }
+    if (title.length > LIMITS.taskTitle) {
+      setError(`Titles can be up to ${LIMITS.taskTitle} characters.`);
+      focusInput();
+      return;
+    }
+
+    const created = addSubtask(subtaskParent.id, title);
+    if (!created) {
+      setError("Couldn't add that subtask right now. Try again.");
+      return;
+    }
+
+    setSegments([]);
+    setInput('');
+    setActiveIndex(0);
+    setSuggestionsDismissed(false);
+    setError(null);
+    setAddedSubtaskCount((count) => count + 1);
+    focusInput();
   }
 
   function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
@@ -305,13 +416,44 @@ export function QuickAdd({
       <form
         onSubmit={handleFormSubmit}
         onKeyDown={handleFormKeyDown}
-        aria-label="Quick add task"
+        aria-label={subtaskParent ? 'Quick add subtask' : 'Quick add task'}
         className="rounded-xl border border-line-strong bg-canvas shadow-card transition-[border-color,box-shadow] focus-within:border-accent/50 focus-within:shadow-[0_3px_16px_rgb(0_0_0/0.08),0_0_0_3px_rgb(220_76_62/0.08)]"
         data-testid="quick-add"
       >
+        {subtaskParent && (
+          <div
+            className="flex items-center justify-between gap-3 rounded-t-xl border-b border-line bg-sidebar px-3.5 py-2"
+            data-testid="quick-add-subtask-mode"
+          >
+            <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+              <ListTree size={14} className="shrink-0 text-accent" aria-hidden="true" />
+              <span className="truncate">
+                Adding subtasks to{' '}
+                <span className="font-medium text-ink">{subtaskParent.title}</span>
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {addedSubtaskCount > 0 && (
+                <span
+                  className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent"
+                  data-testid="quick-add-subtask-count"
+                >
+                  {addedSubtaskCount} added
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={exitSubtaskMode}
+                className="rounded-md px-2 py-1 text-[11px] font-semibold text-muted transition-colors hover:bg-hover hover:text-ink"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
         <div className="flex items-start gap-2 px-3.5 pt-3 pb-1">
           <label htmlFor="quick-add-input" className="sr-only">
-            Task title
+            {subtaskParent ? 'Subtask title' : 'Task title'}
           </label>
           <div
             className="flex min-h-[28px] min-w-0 flex-1 cursor-text flex-wrap items-center gap-x-1 gap-y-1.5 py-0.5"
@@ -346,18 +488,22 @@ export function QuickAdd({
               }}
               onBlur={() => setFocused(false)}
               maxLength={800}
-              placeholder={segments.length === 0 ? 'Add a task, e.g. "Email Sam #work"' : ''}
+              placeholder={
+                subtaskParent
+                  ? 'Add a subtask, e.g. "Book flights"'
+                  : segments.length === 0
+                    ? 'Add a task, e.g. "Email Sam #work @tomorrow"'
+                    : ''
+              }
               className="min-w-[72px] flex-1 bg-transparent text-[14px] leading-6 text-ink outline-none placeholder:text-faint"
               autoComplete="off"
               spellCheck={false}
               role="combobox"
               aria-haspopup="listbox"
               aria-expanded={showSuggestions}
-              aria-controls="quick-add-tag-listbox"
+              aria-controls={suggestionListboxId}
               aria-autocomplete="list"
-              aria-activedescendant={
-                activeSuggestion ? `quick-add-tag-option-${highlightedIndex}` : undefined
-              }
+              aria-activedescendant={activeSuggestionId}
               aria-invalid={error ? 'true' : undefined}
               aria-describedby={error ? 'quick-add-error' : 'quick-add-hint'}
             />
@@ -372,45 +518,29 @@ export function QuickAdd({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 px-3 pt-1.5 pb-3">
-          <DropdownMenu.Root modal={false}>
-            <DropdownMenu.Trigger asChild>
+        {subtaskParent ? (
+          <div className="flex flex-wrap items-center gap-1.5 px-3 pt-1.5 pb-3">
+            <span className="text-[11px] text-faint">
+              Subtasks are added directly under the main task.
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              <span className="hidden items-center gap-1 sm:inline-flex" aria-hidden="true">
+                <Kbd>Ctrl</Kbd>
+                <Kbd>Enter</Kbd>
+                <span className="ml-0.5 text-[11px] text-faint">add subtask</span>
+              </span>
               <button
-                type="button"
-                className="inline-flex h-7 max-w-[170px] items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink data-[state=open]:bg-hover"
-                aria-label={`List: ${selectedList?.name ?? 'Inbox'}`}
+                type="submit"
+                className="btn btn-primary h-8 rounded-lg px-3 py-1 text-[13px]"
+                title="Add subtask (Ctrl+Enter adds it and keeps adding subtasks)"
               >
-                <ListIcon size={14} className="shrink-0 text-faint" aria-hidden="true" />
-                <span className="truncate">{selectedList?.name ?? 'Inbox'}</span>
-                <ChevronDown size={12} className="shrink-0 text-faint" aria-hidden="true" />
+                <Plus size={15} strokeWidth={2.5} aria-hidden="true" />
+                Add subtask
               </button>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                className="menu-content"
-                sideOffset={6}
-                align="start"
-                collisionPadding={12}
-              >
-                <DropdownMenu.Label className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-faint uppercase">
-                  List
-                </DropdownMenu.Label>
-                {lists.map((list) => (
-                  <DropdownMenu.Item
-                    key={list.id}
-                    className="menu-item"
-                    onSelect={() => setListId(list.id)}
-                  >
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center text-accent">
-                      {list.id === listId && <Check size={14} strokeWidth={2.5} />}
-                    </span>
-                    <span className="truncate">{list.name}</span>
-                  </DropdownMenu.Item>
-                ))}
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
-
+            </div>
+          </div>
+        ) : (
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pt-1.5 pb-3">
           <Popover.Root>
             <Popover.Trigger asChild>
               <button
@@ -507,6 +637,7 @@ export function QuickAdd({
             </button>
           </div>
         </div>
+        )}
 
         {error ? (
           <p
@@ -518,11 +649,13 @@ export function QuickAdd({
           </p>
         ) : (
           <p id="quick-add-hint" className="sr-only">
-            Type a task title. Type # to open tag suggestions, then use the up and down arrows or
-            Tab to cycle suggestions. Press Enter to select a tag without adding the task, or
-            Space to finish the tag and add a space. Press Enter with no suggestion open to add
-            the task, or Control+Enter to add the task and start adding subtasks. Press Escape to
-            close quick add.
+            Type a task title. Type # to open tag suggestions or @ to pick a due date, then use
+            the up and down arrows or Tab to cycle suggestions. Press Enter to select a suggestion
+            without adding the task. In tag suggestions, Space finishes the tag and adds a space;
+            in date suggestions, Space selects the highlighted date. Press Enter with no
+            suggestion open to add the task or subtask. Press Control+Enter to add the task and
+            start adding subtasks inline, or add another subtask while in subtask mode. Press
+            Escape to close quick add.
           </p>
         )}
       </form>
@@ -532,53 +665,108 @@ export function QuickAdd({
           'absolute inset-x-0 top-full z-40 mt-1.5 overflow-hidden rounded-xl border border-line bg-canvas shadow-pop',
           showSuggestions ? 'block' : 'hidden',
         )}
-        data-testid="tag-suggestions"
+        data-testid={suggestionMode === 'date' ? 'date-suggestions' : 'tag-suggestions'}
       >
-        <div
-          ref={listboxRef}
-          id="quick-add-tag-listbox"
-          role="listbox"
-          aria-label="Tag suggestions"
-          className="max-h-[224px] overflow-y-auto p-1.5"
-        >
-          {showSuggestions &&
-            suggestions.map((tag, index) => {
-              const highlighted = index === highlightedIndex;
-              return (
-                <button
-                  key={tag.name}
-                  id={`quick-add-tag-option-${index}`}
-                  type="button"
-                  role="option"
-                  aria-selected={highlighted}
-                  tabIndex={-1}
-                  data-suggestion-index={index}
-                  data-testid="tag-suggestion"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => selectTag(tag.name)}
-                  className={cn(
-                    'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors',
-                    highlighted ? 'bg-accent-soft' : 'hover:bg-hover',
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <TagPill tag={tag.name} />
-                    <span className="truncate text-[11px] text-faint">
-                      {tag.openCount > 0 ? `${tag.openCount} open` : 'on done tasks'}
+        {suggestionMode === 'date' ? (
+          <div
+            ref={listboxRef}
+            id="quick-add-date-listbox"
+            role="listbox"
+            aria-label="Date suggestions"
+            className="max-h-[264px] overflow-y-auto p-1.5"
+          >
+            {showSuggestions &&
+              dateSuggestions.map((suggestion, index) => {
+                const highlighted = index === highlightedIndex;
+                return (
+                  <button
+                    key={suggestion.id}
+                    id={`quick-add-date-option-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={highlighted}
+                    tabIndex={-1}
+                    data-suggestion-index={index}
+                    data-testid="date-suggestion"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    onClick={() => selectDate(suggestion.date)}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors',
+                      highlighted ? 'bg-accent-soft' : 'hover:bg-hover',
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                        <CalendarDays size={14} aria-hidden="true" />
+                      </span>
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate text-[13px] font-medium text-ink">
+                          {suggestion.label}
+                        </span>
+                        <span className="truncate text-[11px] text-faint">
+                          {dateSuggestionSubtitle(suggestion, today)}
+                        </span>
+                      </span>
                     </span>
-                  </span>
-                  {highlighted && (
-                    <CornerDownLeft
-                      size={13}
-                      className="shrink-0 text-accent"
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              );
-            })}
-        </div>
+                    {highlighted && (
+                      <CornerDownLeft
+                        size={13}
+                        className="shrink-0 text-accent"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+          </div>
+        ) : (
+          <div
+            ref={listboxRef}
+            id="quick-add-tag-listbox"
+            role="listbox"
+            aria-label="Tag suggestions"
+            className="max-h-[224px] overflow-y-auto p-1.5"
+          >
+            {showSuggestions &&
+              tagSuggestions.map((tag, index) => {
+                const highlighted = index === highlightedIndex;
+                return (
+                  <button
+                    key={tag.name}
+                    id={`quick-add-tag-option-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={highlighted}
+                    tabIndex={-1}
+                    data-suggestion-index={index}
+                    data-testid="tag-suggestion"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    onClick={() => selectTag(tag.name)}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors',
+                      highlighted ? 'bg-accent-soft' : 'hover:bg-hover',
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <TagPill tag={tag.name} />
+                      <span className="truncate text-[11px] text-faint">
+                        {tag.openCount > 0 ? `${tag.openCount} open` : 'on done tasks'}
+                      </span>
+                    </span>
+                    {highlighted && (
+                      <CornerDownLeft
+                        size={13}
+                        className="shrink-0 text-accent"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+          </div>
+        )}
         {showSuggestions && (
           <div className="flex items-center justify-between gap-2 border-t border-line bg-sidebar px-3 py-2 text-[11px] text-faint">
             <span className="flex items-center gap-1">
@@ -592,7 +780,7 @@ export function QuickAdd({
               <span>select</span>
               <span className="mx-0.5 text-line-strong">·</span>
               <Kbd>Space</Kbd>
-              <span>finish</span>
+              <span>{suggestionMode === 'date' ? 'pick' : 'finish'}</span>
             </span>
           </div>
         )}

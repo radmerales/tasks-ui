@@ -1,25 +1,12 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import {
-  ChevronDown,
-  ChevronRight,
-  ListTree,
-  Plus,
-  Tag as TagIcon,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { ChevronRight, ListTree, Plus, Tag as TagIcon, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
-import {
-  getDirectChildren,
-  getRootTask,
-  getSubtaskProgress,
-  getTaskDepth,
-} from '../lib/hierarchy';
+import { getDirectChildren, getSubtaskProgress, getTaskDepth } from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
 import { parseTagInput } from '../lib/tags';
-import type { Task, TaskList } from '../types';
+import type { Task } from '../types';
 import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
 
@@ -27,7 +14,6 @@ interface TaskDetailProps {
   task: Task;
   /** All tasks, used to render nested child tasks and their progress. */
   tasks: Task[];
-  lists: TaskList[];
   /** Which field receives focus when the pop-up opens. */
   initialFocus?: 'title' | 'subtask';
   onClose: () => void;
@@ -41,7 +27,6 @@ interface TaskDetailProps {
 export function TaskDetail({
   task,
   tasks,
-  lists,
   initialFocus = 'title',
   onClose,
   onOpenTask,
@@ -61,7 +46,6 @@ export function TaskDetail({
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [dueDate, setDueDate] = useState(task.dueDate ?? '');
-  const [listId, setListId] = useState(task.listId);
   const [tagInput, setTagInput] = useState(task.tags.map((tag) => `#${tag}`).join(' '));
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
@@ -81,13 +65,8 @@ export function TaskDetail({
     }
   }, [canAddNested, initialFocus]);
 
-  /**
-   * Adds a subtask under the current task. With `inMainTask` (Ctrl/Cmd+Enter), the new
-   * subtask is attached to the top-level main task instead. When the current task is
-   * itself a subtask, the pop-up then moves into that new sibling instead of creating
-   * a nested subtask of the current one.
-   */
-  function handleAddSubtask(inMainTask = false) {
+  /** Adds a nested subtask under the task currently open in this pop-up. */
+  function handleAddSubtask() {
     if (isDone) return;
     const cleanSubtaskTitle = newSubtaskTitle.trim();
     if (!cleanSubtaskTitle) {
@@ -104,11 +83,8 @@ export function TaskDetail({
       return;
     }
 
-    const mainTask = getRootTask(tasks, task.id);
-    const targetParentId = inMainTask ? (mainTask?.id ?? task.id) : task.id;
-
     // Subtasks are real task elements and are saved immediately; no need to press Save changes.
-    const created = addSubtask(targetParentId, cleanSubtaskTitle);
+    const created = addSubtask(task.id, cleanSubtaskTitle);
     if (!created) {
       setSubtaskError("Couldn't add that subtask right now. Try again.");
       return;
@@ -116,21 +92,13 @@ export function TaskDetail({
 
     setNewSubtaskTitle('');
     setSubtaskError(null);
-
-    if (created.parentId !== task.id) {
-      // Ctrl/Cmd+Enter from inside a subtask: move into the new sibling in the main task.
-      onOpenTask(created);
-      return;
-    }
-
     newSubtaskRef.current?.focus();
   }
 
   function handleNewSubtaskKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
-      const inMainTask = !event.altKey && (event.ctrlKey || event.metaKey);
-      handleAddSubtask(inMainTask);
+      handleAddSubtask();
     }
   }
 
@@ -149,7 +117,7 @@ export function TaskDetail({
 
     if (!isSubtask) {
       if (tagResult.invalid.length > 0) {
-        setTagError('Tags must start with # and use letters, numbers, hyphens or underscores.');
+        setTagError('Tags must start with # and use letters, numbers, hyphens, underscores, or / for nesting.');
         hasError = true;
       } else if (tagResult.tags.length > LIMITS.tagsPerTask) {
         setTagError(`A task can have up to ${LIMITS.tagsPerTask} tags.`);
@@ -175,7 +143,6 @@ export function TaskDetail({
             description,
             tags: tagResult.tags,
             dueDate: hasValidDueDate ? dueDate : null,
-            listId,
           },
     );
 
@@ -215,7 +182,7 @@ export function TaskDetail({
           <Dialog.Description id="task-detail-description" className="sr-only">
             {isSubtask
               ? 'Edit the title, description, and nested subtasks for this subtask.'
-              : 'Edit the title, description, due date, list, tags, and subtasks for this task.'}
+              : 'Edit the title, description, due date, tags, and subtasks for this task.'}
           </Dialog.Description>
 
           <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
@@ -282,61 +249,34 @@ export function TaskDetail({
               </div>
 
               {!isSubtask && (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="detail-due" className="field-label">
-                      Due date
-                    </label>
-                    <div className="relative">
-                      <input
-                        ref={dueInputRef}
-                        id="detail-due"
-                        type="date"
-                        value={dueDate}
-                        onChange={(event) => setDueDate(event.target.value)}
-                        className="text-field w-full pr-14"
-                      />
-                      {dueDate && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDueDate('');
-                            dueInputRef.current?.focus();
-                          }}
-                          className="absolute top-1/2 right-9 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
-                          aria-label="Clear due date"
-                          title="Clear due date"
-                          data-testid="clear-due-date"
-                        >
-                          <X size={14} strokeWidth={2.2} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="detail-list" className="field-label">
-                      List
-                    </label>
-                    <div className="relative">
-                      <select
-                        id="detail-list"
-                        value={lists.some((list) => list.id === listId) ? listId : task.listId}
-                        onChange={(event) => setListId(event.target.value)}
-                        className="text-field appearance-none pr-9"
+                <div>
+                  <label htmlFor="detail-due" className="field-label">
+                    Due date
+                  </label>
+                  <div className="relative">
+                    <input
+                      ref={dueInputRef}
+                      id="detail-due"
+                      type="date"
+                      value={dueDate}
+                      onChange={(event) => setDueDate(event.target.value)}
+                      className="text-field w-full pr-14"
+                    />
+                    {dueDate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDueDate('');
+                          dueInputRef.current?.focus();
+                        }}
+                        className="absolute top-1/2 right-9 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
+                        aria-label="Clear due date"
+                        title="Clear due date"
+                        data-testid="clear-due-date"
                       >
-                        {lists.map((list) => (
-                          <option key={list.id} value={list.id}>
-                            {list.name}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        size={16}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-faint"
-                      />
-                    </div>
+                        <X size={14} strokeWidth={2.2} aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -481,7 +421,7 @@ export function TaskDetail({
                     />
                     <button
                       type="button"
-                      onClick={() => handleAddSubtask(false)}
+                      onClick={handleAddSubtask}
                       disabled={!newSubtaskTitle.trim()}
                       className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-accent transition-colors hover:bg-accent-soft disabled:opacity-50"
                     >

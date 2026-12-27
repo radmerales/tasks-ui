@@ -88,23 +88,6 @@ export function getSubtaskProgress(tasks: Task[], parentId: string): SubtaskProg
   };
 }
 
-/** Walks up parent links to the top-level (main) task of a branch. */
-export function getRootTask(tasks: Task[], taskId: string): Task | null {
-  const byId = new Map(tasks.map((task) => [task.id, task]));
-  let current = byId.get(taskId) ?? null;
-  const seen = new Set<string>();
-
-  while (current?.parentId) {
-    if (seen.has(current.id)) return null;
-    seen.add(current.id);
-    const parent = byId.get(current.parentId);
-    if (!parent) return current;
-    current = parent;
-  }
-
-  return current;
-}
-
 /** Depth of a task in the hierarchy: root tasks are 0, direct subtasks are 1, and so on. */
 export function getTaskDepth(tasks: Task[], taskId: string): number {
   const byId = new Map(tasks.map((task) => [task.id, task]));

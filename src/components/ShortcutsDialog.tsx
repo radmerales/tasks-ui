@@ -9,12 +9,16 @@ interface ShortcutsDialogProps {
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['t'], label: 'Open quick add' },
   { keys: ['/'], label: 'Open the command panel' },
-  { keys: ['Ctrl/⌘', 'Enter'], label: 'In quick add: add the task and start adding subtasks' },
-  { keys: ['Enter'], label: 'Add the task, add a subtask, or run the highlighted command' },
   {
     keys: ['Ctrl/⌘', 'Enter'],
-    label: 'In Add a subtask: add it under the main task and move into it',
+    label: 'In quick add: add the task and start adding subtasks inline',
   },
+  {
+    keys: ['Ctrl/⌘', 'Enter'],
+    label: 'While adding subtasks inline: add another subtask to the main task',
+  },
+  { keys: ['Enter'], label: 'Add the task or subtask, or run the highlighted command' },
+  { keys: ['@'], label: 'In quick add: open date suggestions (Today, Tomorrow, Next week…)' },
   { keys: ['Esc'], label: 'Close quick add, a dialog, or the command panel' },
   { keys: ['↑', '↓'], label: 'Move through command panel results' },
 ];

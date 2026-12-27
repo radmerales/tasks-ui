@@ -10,8 +10,6 @@ export function viewToHash(view: View): string {
       return '#/upcoming';
     case 'completed':
       return '#/completed';
-    case 'list':
-      return `#/list/${encodeURIComponent(view.listId)}`;
     case 'tag':
       return `#/tag/${encodeURIComponent(view.tag)}`;
   }
@@ -29,15 +27,6 @@ export function parseHash(hash: string): View {
       return value ? { kind: 'inbox' } : { kind: 'upcoming' };
     case 'completed':
       return value ? { kind: 'inbox' } : { kind: 'completed' };
-    case 'list': {
-      let listId: string;
-      try {
-        listId = decodeURIComponent(value);
-      } catch {
-        return { kind: 'inbox' };
-      }
-      return listId ? { kind: 'list', listId } : { kind: 'inbox' };
-    }
     case 'tag': {
       let tag: string;
       try {
@@ -54,8 +43,6 @@ export function parseHash(hash: string): View {
 
 export function viewKey(view: View): string {
   switch (view.kind) {
-    case 'list':
-      return `list:${view.listId}`;
     case 'tag':
       return `tag:${view.tag}`;
     default:

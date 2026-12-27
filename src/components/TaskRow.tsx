@@ -3,7 +3,6 @@ import {
   AlignLeft,
   CalendarDays,
   Check,
-  List as ListIcon,
   ListPlus,
   ListTree,
   MoreHorizontal,
@@ -15,18 +14,15 @@ import {
 import { cn } from '../lib/cn';
 import { formatDueLabel } from '../lib/dates';
 import { getOpenSubtasks, getSubtaskProgress } from '../lib/hierarchy';
-import { getListName } from '../lib/selectors';
 import { statusMenuLabel } from '../lib/task-status';
-import type { Task, TaskList } from '../types';
+import type { Task } from '../types';
 import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
 
 interface TaskRowProps {
   task: Task;
   allTasks: Task[];
-  lists: TaskList[];
   today: string;
-  showList: boolean;
   onOpen: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
   onToggle: (task: Task) => void;
@@ -128,9 +124,7 @@ function SubtaskItem({ task, allTasks, onOpen, onToggle }: SubtaskItemProps) {
 export function TaskRow({
   task,
   allTasks,
-  lists,
   today,
-  showList,
   onOpen,
   onAddSubtask,
   onToggle,
@@ -147,7 +141,6 @@ export function TaskRow({
   const subtaskProgress = getSubtaskProgress(allTasks, task.id);
   const openSubtasks = isDone ? [] : getOpenSubtasks(allTasks, task.id);
   const hasMeta =
-    showList ||
     task.dueDate !== null ||
     task.description.trim().length > 0 ||
     task.tags.length > 0 ||
@@ -214,13 +207,6 @@ export function TaskRow({
               >
                 <CalendarDays size={12} aria-hidden="true" />
                 {formatDueLabel(task.dueDate, today)}
-              </span>
-            )}
-
-            {showList && (
-              <span className="inline-flex items-center gap-1 text-muted">
-                <ListIcon size={12} aria-hidden="true" />
-                {getListName(lists, task.listId)}
               </span>
             )}
 

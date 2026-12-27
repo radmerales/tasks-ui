@@ -14,16 +14,14 @@ import { isValidDateString, todayString } from './dates';
 import { getSubtreeIds, getSubtreeTasks, getTaskDepth } from './hierarchy';
 import { createId } from './ids';
 import { createSampleData } from './sample-data';
-import { createInboxList, sanitizeData, validateListName } from './selectors';
+import { sanitizeData } from './selectors';
 import { createIndexedDbStorage, type StorageAdapter } from './storage';
 import { normalizeTagName } from './tags';
 import {
   DATA_VERSION,
-  INBOX_ID,
   type AppData,
   type Task,
   type TaskDraft,
-  type TaskList,
   type TaskPatch,
   type TaskStatus,
 } from '../types';
@@ -35,7 +33,6 @@ export function createEmptyData(): AppData {
   return {
     version: DATA_VERSION,
     tasks: [],
-    lists: [createInboxList()],
   };
 }
 
@@ -60,10 +57,6 @@ function cleanTitle(raw: string): string | null {
   return title.slice(0, LIMITS.taskTitle);
 }
 
-export type ListResult =
-  | { ok: true; list: TaskList }
-  | { ok: false; error: string };
-
 export interface TaskContextValue {
   data: AppData;
   ready: boolean;
@@ -80,9 +73,6 @@ export interface TaskContextValue {
   restoreTaskStatuses(snapshot: Task[]): boolean;
   deleteTask(id: string): Task[] | null;
   restoreTasks(tasks: Task[]): boolean;
-  addList(name: string): ListResult;
-  renameList(id: string, name: string): ListResult;
-  deleteList(id: string): boolean;
   replaceData(data: AppData): void;
   seedSample(): boolean;
 }
@@ -211,10 +201,6 @@ export function TaskProvider({
       const previous = dataRef.current;
       if (previous.tasks.length >= LIMITS.tasks) return null;
       const now = new Date().toISOString();
-      const listId =
-        draft.listId && previous.lists.some((list) => list.id === draft.listId)
-          ? draft.listId
-          : INBOX_ID;
       const order =
         previous.tasks
           .filter((task) => task.parentId === null)
@@ -225,7 +211,6 @@ export function TaskProvider({
         description: (draft.description ?? '').slice(0, LIMITS.taskDescription),
         tags: cleanTags(draft.tags),
         dueDate: isValidDateString(draft.dueDate) ? draft.dueDate : null,
-        listId,
         parentId: null,
         status: 'todo',
         completedAt: null,
@@ -262,7 +247,6 @@ export function TaskProvider({
         description: '',
         tags: [],
         dueDate: null,
-        listId: parent.listId,
         parentId,
         status: 'todo',
         completedAt: null,
@@ -288,12 +272,6 @@ export function TaskProvider({
 
       const isSubtask = existing.parentId !== null;
       const now = new Date().toISOString();
-      const nextListId =
-        !isSubtask &&
-        patch.listId !== undefined &&
-        previous.lists.some((list) => list.id === patch.listId)
-          ? patch.listId
-          : existing.listId;
       const updated: Task = {
         ...existing,
         title: nextTitle,
@@ -301,7 +279,7 @@ export function TaskProvider({
           patch.description !== undefined
             ? patch.description.slice(0, LIMITS.taskDescription)
             : existing.description,
-        // Subtasks inherit list/tags/due date from their branch; only root tasks edit them.
+        // Subtasks inherit their parent's tags and clear root-only due dates.
         tags: isSubtask
           ? []
           : patch.tags !== undefined
@@ -314,22 +292,13 @@ export function TaskProvider({
               ? patch.dueDate
               : null
             : existing.dueDate,
-        listId: nextListId,
         updatedAt: now,
       };
 
-      mutate((prev) => {
-        const movedList = !isSubtask && nextListId !== existing.listId;
-        const movedIds = movedList ? getSubtreeIds(prev.tasks, id) : null;
-        return {
-          ...prev,
-          tasks: prev.tasks.map((task) => {
-            if (task.id === id) return updated;
-            if (!movedIds?.has(task.id)) return task;
-            return { ...task, listId: nextListId, updatedAt: now };
-          }),
-        };
-      });
+      mutate((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((task) => (task.id === id ? updated : task)),
+      }));
       return updated;
     },
     [mutate],
@@ -432,7 +401,6 @@ export function TaskProvider({
       if (previous.tasks.length + candidates.length > LIMITS.tasks) return false;
 
       const availableIds = new Set([...existingIds, ...candidates.map((task) => task.id)]);
-      const listIds = new Set(previous.lists.map((list) => list.id));
       const restored = candidates.map((task) => {
         const parentId =
           task.parentId && task.parentId !== task.id && availableIds.has(task.parentId)
@@ -441,79 +409,12 @@ export function TaskProvider({
         return {
           ...task,
           parentId,
-          listId: listIds.has(task.listId) ? task.listId : INBOX_ID,
           tags: parentId === null ? cleanTags(task.tags) : [],
           dueDate: parentId === null ? task.dueDate : null,
         };
       });
 
       mutate((prev) => ({ ...prev, tasks: [...prev.tasks, ...restored] }));
-      return true;
-    },
-    [mutate],
-  );
-
-  const addList = useCallback(
-    (rawName: string): ListResult => {
-      const previous = dataRef.current;
-      if (previous.lists.length >= LIMITS.lists) {
-        return { ok: false, error: `You can have up to ${LIMITS.lists} lists.` };
-      }
-      const validation = validateListName(previous, rawName);
-      if (!validation.ok) return validation;
-
-      const now = new Date().toISOString();
-      const list: TaskList = {
-        id: createId(),
-        name: validation.name,
-        createdAt: now,
-        updatedAt: now,
-      };
-      mutate((prev) => ({ ...prev, lists: [...prev.lists, list] }));
-      return { ok: true, list };
-    },
-    [mutate],
-  );
-
-  const renameList = useCallback(
-    (id: string, rawName: string): ListResult => {
-      if (id === INBOX_ID) {
-        return { ok: false, error: 'Inbox cannot be renamed.' };
-      }
-      const previous = dataRef.current;
-      const existing = previous.lists.find((list) => list.id === id);
-      if (!existing) return { ok: false, error: 'That list no longer exists.' };
-
-      const validation = validateListName(previous, rawName, id);
-      if (!validation.ok) return validation;
-
-      const updated: TaskList = {
-        ...existing,
-        name: validation.name,
-        updatedAt: new Date().toISOString(),
-      };
-      mutate((prev) => ({
-        ...prev,
-        lists: prev.lists.map((list) => (list.id === id ? updated : list)),
-      }));
-      return { ok: true, list: updated };
-    },
-    [mutate],
-  );
-
-  const deleteList = useCallback(
-    (id: string): boolean => {
-      const previous = dataRef.current;
-      if (id === INBOX_ID || !previous.lists.some((list) => list.id === id)) return false;
-      const now = new Date().toISOString();
-
-      mutate((prev) => ({
-        ...prev,
-        lists: prev.lists.filter((list) => list.id !== id),
-        tasks: prev.tasks.map((task) =>
-          task.listId === id ? { ...task, listId: INBOX_ID, updatedAt: now } : task,
-        ),
-      }));
       return true;
     },
     [mutate],
@@ -529,36 +430,7 @@ export function TaskProvider({
   const seedSample = useCallback((): boolean => {
     if (dataRef.current.tasks.length > 0) return false;
     const sample = createSampleData(todayString());
-    const previous = dataRef.current;
-    const listIdMap = new Map<string, string>();
-    const lists = [...previous.lists];
-
-    for (const sampleList of sample.lists) {
-      if (sampleList.id === INBOX_ID) {
-        listIdMap.set(sampleList.id, INBOX_ID);
-        continue;
-      }
-      const byId = previous.lists.find((list) => list.id === sampleList.id);
-      if (byId) {
-        listIdMap.set(sampleList.id, byId.id);
-        continue;
-      }
-      const byName = previous.lists.find(
-        (list) => list.name.toLowerCase() === sampleList.name.toLowerCase(),
-      );
-      if (byName) {
-        listIdMap.set(sampleList.id, byName.id);
-        continue;
-      }
-      lists.push(sampleList);
-      listIdMap.set(sampleList.id, sampleList.id);
-    }
-
-    const tasks = sample.tasks.map((task) => ({
-      ...task,
-      listId: listIdMap.get(task.listId) ?? INBOX_ID,
-    }));
-    mutate(() => ({ ...previous, lists, tasks }));
+    mutate((previous) => ({ ...previous, tasks: sample.tasks }));
     return true;
   }, [mutate]);
 
@@ -580,24 +452,18 @@ export function TaskProvider({
       restoreTaskStatuses,
       deleteTask,
       restoreTasks,
-      addList,
-      renameList,
-      deleteList,
       replaceData,
       seedSample,
     }),
     [
-      addList,
       addSubtask,
       addTask,
       data,
-      deleteList,
       deleteTask,
       dismissedStorageWarning,
       dismissStorageWarning,
       flushPersistence,
       ready,
-      renameList,
       replaceData,
       restoreTaskStatuses,
       restoreTasks,

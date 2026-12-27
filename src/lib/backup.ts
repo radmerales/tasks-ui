@@ -1,12 +1,5 @@
 import { z } from 'zod';
-import {
-  DATA_VERSION,
-  INBOX_ID,
-  TASK_STATUSES,
-  type AppData,
-  type Task,
-  type TaskList,
-} from '../types';
+import { DATA_VERSION, TASK_STATUSES, type AppData, type Task } from '../types';
 import { LIMITS } from './constants';
 import { isValidDateString } from './dates';
 import { createId } from './ids';
@@ -29,7 +22,7 @@ const tagSchema = z
   .max(LIMITS.tagLength)
   .refine(
     (value) => normalizeTagName(value) === value,
-    'Tags must be lowercase letters, numbers, hyphens or underscores',
+    'Tags must be lowercase letters, numbers, hyphens, underscores, or nested with /',
   );
 
 /** Subtasks as they were stored inside a parent task in backup version 1. */
@@ -43,7 +36,7 @@ const legacySubtaskSchema = z
   })
   .strict();
 
-const baseTaskFields = {
+const taskCoreFields = {
   id: idSchema,
   title: z.string().trim().min(1).max(LIMITS.taskTitle),
   description: z.string().max(LIMITS.taskDescription),
@@ -52,7 +45,6 @@ const baseTaskFields = {
     .string()
     .nullable()
     .refine((value) => value === null || isValidDateString(value), 'Invalid due date'),
-  listId: idSchema,
   // Current tasks use status; older backups use a completed boolean. Both are accepted.
   status: z.enum(TASK_STATUSES).optional(),
   completed: z.boolean().optional(),
@@ -60,6 +52,12 @@ const baseTaskFields = {
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   order: z.number().finite(),
+};
+
+/** Version 1 and 2 stored custom list identifiers on every task. */
+const legacyTaskFields = {
+  ...taskCoreFields,
+  listId: idSchema,
 };
 
 function requireStatus(
@@ -77,7 +75,7 @@ function requireStatus(
 
 const rawV1TaskSchema = z
   .object({
-    ...baseTaskFields,
+    ...legacyTaskFields,
     subtasks: z.array(legacySubtaskSchema).max(LIMITS.subtasksPerTask).default([]),
   })
   .strict()
@@ -85,7 +83,15 @@ const rawV1TaskSchema = z
 
 const rawV2TaskSchema = z
   .object({
-    ...baseTaskFields,
+    ...legacyTaskFields,
+    parentId: idSchema.nullable().default(null),
+  })
+  .strict()
+  .superRefine(requireStatus);
+
+const rawV3TaskSchema = z
+  .object({
+    ...taskCoreFields,
     parentId: idSchema.nullable().default(null),
   })
   .strict()
@@ -94,34 +100,47 @@ const rawV2TaskSchema = z
 const listSchema = z
   .object({
     id: idSchema,
-    name: z.string().trim().min(1).max(LIMITS.listName),
+    name: z.string().trim().min(1).max(80),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
   })
   .strict();
 
+const rawAppDataV1Schema = z
+  .object({
+    version: z.literal(1),
+    tasks: z.array(rawV1TaskSchema).max(LIMITS.tasks),
+    lists: z.array(listSchema).min(1).max(200),
+  })
+  .strict();
+
+const rawAppDataV2Schema = z
+  .object({
+    version: z.literal(2),
+    tasks: z.array(rawV2TaskSchema).max(LIMITS.tasks),
+    lists: z.array(listSchema).min(1).max(200),
+  })
+  .strict();
+
+const rawAppDataV3Schema = z
+  .object({
+    version: z.literal(3),
+    tasks: z.array(rawV3TaskSchema).max(LIMITS.tasks),
+  })
+  .strict();
+
 const rawAppDataSchema = z.union([
-  z
-    .object({
-      version: z.literal(1),
-      tasks: z.array(rawV1TaskSchema).max(LIMITS.tasks),
-      lists: z.array(listSchema).min(1).max(LIMITS.lists),
-    })
-    .strict(),
-  z
-    .object({
-      version: z.literal(2),
-      tasks: z.array(rawV2TaskSchema).max(LIMITS.tasks),
-      lists: z.array(listSchema).min(1).max(LIMITS.lists),
-    })
-    .strict(),
+  rawAppDataV1Schema,
+  rawAppDataV2Schema,
+  rawAppDataV3Schema,
 ]);
 
 type RawV1Task = z.infer<typeof rawV1TaskSchema>;
 type RawV2Task = z.infer<typeof rawV2TaskSchema>;
+type RawV3Task = z.infer<typeof rawV3TaskSchema>;
 type RawAppData = z.infer<typeof rawAppDataSchema>;
 
-function upgradeTask(raw: RawV1Task | RawV2Task, parentId: string | null): Task {
+function upgradeTask(raw: RawV1Task | RawV2Task | RawV3Task, parentId: string | null): Task {
   const status = raw.status ?? (raw.completed ? 'done' : 'todo');
   const completedAt = status === 'done' ? (raw.completedAt ?? raw.updatedAt) : null;
 
@@ -129,9 +148,8 @@ function upgradeTask(raw: RawV1Task | RawV2Task, parentId: string | null): Task 
     id: raw.id,
     title: raw.title,
     description: raw.description,
-    tags: raw.tags,
+    tags: [...raw.tags],
     dueDate: raw.dueDate,
-    listId: raw.listId,
     parentId,
     status,
     completedAt,
@@ -141,7 +159,7 @@ function upgradeTask(raw: RawV1Task | RawV2Task, parentId: string | null): Task 
   };
 }
 
-function flattenLegacySubtasks(rawTask: RawV1Task, rootListId: string): Task[] {
+function flattenLegacySubtasks(rawTask: RawV1Task): Task[] {
   return rawTask.subtasks.map((subtask, index) => {
     const status = subtask.completed ? 'done' : 'todo';
     return {
@@ -150,7 +168,6 @@ function flattenLegacySubtasks(rawTask: RawV1Task, rootListId: string): Task[] {
       description: '',
       tags: [],
       dueDate: null,
-      listId: rootListId,
       parentId: rawTask.id,
       status,
       completedAt: status === 'done' ? (subtask.completedAt ?? rawTask.updatedAt) : null,
@@ -164,13 +181,20 @@ function flattenLegacySubtasks(rawTask: RawV1Task, rootListId: string): Task[] {
 /**
  * Converts raw stored/imported data into the current flat task hierarchy:
  *  - version 1: embedded Subtask[] become child Task elements with parentId
- *  - version 2: tasks already carry parentId
+ *  - version 2: tasks already carry parentId; legacy lists are discarded
+ *  - version 3: current shape with tags only
  */
 function migrateAppData(raw: RawAppData): AppData {
+  if (raw.version === 3) {
+    return {
+      version: DATA_VERSION,
+      tasks: raw.tasks.map((task) => upgradeTask(task, task.parentId)),
+    };
+  }
+
   if (raw.version === 2) {
     return {
       version: DATA_VERSION,
-      lists: raw.lists,
       tasks: raw.tasks.map((task) => upgradeTask(task, task.parentId)),
     };
   }
@@ -181,10 +205,9 @@ function migrateAppData(raw: RawAppData): AppData {
 
   for (const rawTask of raw.tasks) {
     const root = upgradeTask(rawTask, null);
-    root.tags = [...root.tags];
     tasks.push(root);
 
-    for (const subtask of flattenLegacySubtasks(rawTask, rawTask.listId)) {
+    for (const subtask of flattenLegacySubtasks(rawTask)) {
       if (usedIds.has(subtask.id)) {
         let candidate = createId('subtask');
         while (usedIds.has(candidate)) candidate = createId('subtask');
@@ -195,7 +218,7 @@ function migrateAppData(raw: RawAppData): AppData {
     }
   }
 
-  return { version: DATA_VERSION, lists: raw.lists, tasks };
+  return { version: DATA_VERSION, tasks };
 }
 
 export const appDataSchema = rawAppDataSchema.transform(migrateAppData);
@@ -203,7 +226,7 @@ export const appDataSchema = rawAppDataSchema.transform(migrateAppData);
 const rawBackupFileSchema = z
   .object({
     app: z.literal('tasks-ui'),
-    version: z.union([z.literal(1), z.literal(2)]),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     exportedAt: timestampSchema,
     data: appDataSchema,
   })
@@ -229,7 +252,6 @@ export function createBackup(data: AppData, now: Date = new Date()): BackupFile 
     exportedAt: now.toISOString(),
     data: {
       version: DATA_VERSION,
-      lists: data.lists.map((list) => ({ ...list })),
       tasks: data.tasks.map((task) => ({
         ...task,
         tags: [...task.tags],
@@ -251,13 +273,8 @@ function findDuplicate(values: string[]): string | null {
   return null;
 }
 
-function createFallbackInbox(): TaskList {
-  const now = new Date().toISOString();
-  return { id: INBOX_ID, name: 'Inbox', createdAt: now, updatedAt: now };
-}
-
 /**
- * Validates an exported backup file (version 1 or 2) and returns normalized AppData.
+ * Validates an exported backup file (version 1, 2, or 3) and returns normalized AppData.
  * All fields are checked against strict schemas before they enter the store.
  */
 export function parseBackupFile(text: string): ParseResult {
@@ -285,23 +302,11 @@ export function parseBackupFile(text: string): ParseResult {
     return { ok: false, error: 'That backup contains too many tasks.' };
   }
 
-  const duplicateList = findDuplicate(backup.data.lists.map((list) => list.id));
-  if (duplicateList) {
-    return { ok: false, error: 'That backup contains duplicate list identifiers.' };
-  }
-
   const duplicateTask = findDuplicate(backup.data.tasks.map((task) => task.id));
   if (duplicateTask) {
     return { ok: false, error: 'That backup contains duplicate task identifiers.' };
   }
 
-  // Make sure Inbox exists even for hand-edited backups.
-  const hasInbox = backup.data.lists.some((list) => list.id === INBOX_ID);
-  const data = sanitizeData({
-    version: DATA_VERSION,
-    lists: hasInbox ? backup.data.lists : [createFallbackInbox(), ...backup.data.lists],
-    tasks: backup.data.tasks,
-  });
-
+  const data = sanitizeData(backup.data);
   return { ok: true, data };
 }

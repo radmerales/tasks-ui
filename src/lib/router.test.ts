@@ -8,9 +8,9 @@ describe('hash routing', () => {
     { kind: 'today' },
     { kind: 'upcoming' },
     { kind: 'completed' },
-    { kind: 'list', listId: 'list-work' },
     { kind: 'tag', tag: 'deep work' },
     { kind: 'tag', tag: 'café' },
+    { kind: 'tag', tag: 'work/client' },
   ];
 
   it('round-trips every view through the URL hash', () => {
@@ -23,14 +23,14 @@ describe('hash routing', () => {
     expect(parseHash('')).toEqual({ kind: 'inbox' });
     expect(parseHash('#/')).toEqual({ kind: 'inbox' });
     expect(parseHash('#/nonsense')).toEqual({ kind: 'inbox' });
-    expect(parseHash('#/list/')).toEqual({ kind: 'inbox' });
+    expect(parseHash('#/list/legacy-id')).toEqual({ kind: 'inbox' });
     expect(parseHash('#/tag/%E0%A4%A')).toEqual({ kind: 'inbox' });
     expect(parseHash('#/today/extra')).toEqual({ kind: 'inbox' });
   });
 
   it('produces stable view keys', () => {
     expect(viewKey({ kind: 'inbox' })).toBe('inbox');
-    expect(viewKey({ kind: 'list', listId: 'abc' })).toBe('list:abc');
     expect(viewKey({ kind: 'tag', tag: 'work' })).toBe('tag:work');
+    expect(viewKey({ kind: 'tag', tag: 'work/client' })).toBe('tag:work/client');
   });
 });
