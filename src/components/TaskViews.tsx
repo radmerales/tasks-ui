@@ -4,7 +4,6 @@ import {
   CircleCheck,
   Inbox,
   Plus,
-  Sparkles,
   Tag as TagIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -208,7 +207,6 @@ interface TaskViewContentProps {
   onQuickDeleteTask: (task: Task) => void;
   onTagClick: (tag: string) => void;
   onOpenQuickAdd: () => void;
-  onLoadSamples: () => void;
 }
 
 export function TaskViewContent({
@@ -222,7 +220,6 @@ export function TaskViewContent({
   onQuickDeleteTask,
   onTagClick,
   onOpenQuickAdd,
-  onLoadSamples,
 }: TaskViewContentProps) {
   const tasks = getTasksForView(data, view, today);
   const rowProps = {
@@ -245,15 +242,6 @@ export function TaskViewContent({
     );
   }
 
-  function SampleButton() {
-    return (
-      <button type="button" className="btn btn-secondary" onClick={onLoadSamples}>
-        <Sparkles size={15} className="text-accent" aria-hidden="true" />
-        Load sample tasks
-      </button>
-    );
-  }
-
   if (tasks.length === 0) {
     switch (view.kind) {
       case 'inbox': {
@@ -268,14 +256,7 @@ export function TaskViewContent({
                 : 'Nothing is waiting in your inbox. Add a task when something comes up.'
             }
           >
-            {isBrandNew ? (
-              <>
-                <AddButton />
-                <SampleButton />
-              </>
-            ) : (
-              <AddButton />
-            )}
+            <AddButton />
           </EmptyState>
         );
       }

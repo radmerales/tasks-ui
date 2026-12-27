@@ -5,7 +5,7 @@ A minimal, local-first task manager with a Todoist-inspired interface. No accoun
 [![Test and deploy](https://github.com/radmerales/tasks-ui/actions/workflows/deploy.yml/badge.svg)](https://github.com/radmerales/tasks-ui/actions/workflows/deploy.yml)
 [![Live site](https://img.shields.io/badge/live-radmerales.github.io%2Ftasks--ui-c0392b)](https://radmerales.github.io/tasks-ui/)
 
-![Tasks UI showing the Today view with sample tasks](docs/screenshot.png)
+![Tasks UI showing the Today view with tasks](docs/screenshot.png)
 
 ## Live app
 
@@ -111,7 +111,7 @@ src/
     task-status.ts        todo / doing / done transitions and labels
     tags.ts               #tag parsing, nested / normalization, summaries
     router.ts             hash routing for GitHub Pages
-    sample-data.ts        optional starter tasks
+    sample-data.ts        test fixture tasks
   test/setup.ts           Testing Library + jsdom setup
 tests/e2e/app.spec.ts     Playwright flows, security checks, axe scans
 .github/workflows/        CI + GitHub Pages deployment

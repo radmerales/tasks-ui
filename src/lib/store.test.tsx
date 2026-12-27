@@ -414,21 +414,8 @@ describe('task store', () => {
     expect(result.current.restoreTaskStatuses([{ ...snapshot[0]!, id: 'missing' }])).toBe(false);
   });
 
-  it('replaces data, enforces limits, and seeds samples only when empty', async () => {
+  it('replaces data and keeps the tag-only data shape', async () => {
     const { result } = await setup();
-
-    act(() => {
-      expect(result.current.seedSample()).toBe(true);
-    });
-    expect(result.current.data.tasks).toHaveLength(15);
-    expect('lists' in result.current.data).toBe(false);
-    expect(
-      result.current.data.tasks.filter((task) => task.parentId === 'sample-review-brief'),
-    ).toHaveLength(2);
-
-    act(() => {
-      expect(result.current.seedSample()).toBe(false);
-    });
 
     const custom = {
       version: DATA_VERSION,
@@ -453,6 +440,7 @@ describe('task store', () => {
     });
     expect(result.current.data.tasks).toHaveLength(1);
     expect(result.current.data.tasks[0]?.title).toBe('Backup task');
+    expect('lists' in result.current.data).toBe(false);
   });
 
   it('persists changes for the next session', async () => {

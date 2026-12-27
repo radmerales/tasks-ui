@@ -3,8 +3,8 @@ import type { AppData, Task } from '../types';
 import { DATA_VERSION } from '../types';
 
 /**
- * A small, realistic starter set shown only when the user explicitly asks for it.
- * Dates are relative to `today` so the demo always looks current.
+ * A small, realistic task set used by the test suite.
+ * Dates are relative to `today` so tests stay deterministic.
  * Subtasks are real task elements with parentId pointing at their parent.
  */
 export function createSampleData(today: string, now: Date = new Date()): AppData {

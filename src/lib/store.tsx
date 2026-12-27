@@ -10,10 +10,9 @@ import {
 } from 'react';
 import { appDataSchema } from './backup';
 import { BROADCAST_CHANNEL, LIMITS, MAX_SUBTASK_DEPTH } from './constants';
-import { isValidDateString, todayString } from './dates';
+import { isValidDateString } from './dates';
 import { getSubtreeIds, getSubtreeTasks, getTaskDepth } from './hierarchy';
 import { createId } from './ids';
-import { createSampleData } from './sample-data';
 import { sanitizeData } from './selectors';
 import { createIndexedDbStorage, type StorageAdapter } from './storage';
 import { normalizeTagName } from './tags';
@@ -74,7 +73,6 @@ export interface TaskContextValue {
   deleteTask(id: string): Task[] | null;
   restoreTasks(tasks: Task[]): boolean;
   replaceData(data: AppData): void;
-  seedSample(): boolean;
 }
 
 const TaskContext = createContext<TaskContextValue | null>(null);
@@ -427,13 +425,6 @@ export function TaskProvider({
     [mutate],
   );
 
-  const seedSample = useCallback((): boolean => {
-    if (dataRef.current.tasks.length > 0) return false;
-    const sample = createSampleData(todayString());
-    mutate((previous) => ({ ...previous, tasks: sample.tasks }));
-    return true;
-  }, [mutate]);
-
   const dismissStorageWarning = useCallback(() => setDismissedStorageWarning(true), []);
   const flushPersistence = useCallback(() => persistQueue.current, []);
 
@@ -453,7 +444,6 @@ export function TaskProvider({
       deleteTask,
       restoreTasks,
       replaceData,
-      seedSample,
     }),
     [
       addSubtask,
@@ -467,7 +457,6 @@ export function TaskProvider({
       replaceData,
       restoreTaskStatuses,
       restoreTasks,
-      seedSample,
       setTaskStatus,
       storageWarning,
       updateTask,

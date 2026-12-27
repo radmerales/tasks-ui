@@ -7,7 +7,6 @@ import {
   Inbox,
   Keyboard,
   Plus,
-  Sparkles,
   Tag as TagIcon,
   TriangleAlert,
   Upload,
@@ -78,7 +77,6 @@ export default function App() {
     deleteTask,
     restoreTasks,
     replaceData,
-    seedSample,
   } = useTasks();
   const { toast } = useToast();
   const today = useToday();
@@ -308,15 +306,6 @@ export default function App() {
     });
   }, [navigate, pendingImport, replaceData, toast]);
 
-  const handleLoadSamples = useCallback(() => {
-    const seeded = seedSample();
-    if (seeded) {
-      toast({ message: 'Sample tasks added. Explore the views — delete them anytime.' });
-    } else {
-      toast({ message: 'Sample tasks can only be added when you have no tasks.' });
-    }
-  }, [seedSample, toast]);
-
   const commands = useMemo<CommandItem[]>(() => {
     const list: CommandItem[] = [
       {
@@ -399,18 +388,6 @@ export default function App() {
       },
     );
 
-    if (data.tasks.length === 0) {
-      list.push({
-        id: 'load-samples',
-        group: 'Backup',
-        label: 'Load sample tasks',
-        description: 'Try the app with a few example tasks',
-        keywords: 'demo example sample starter seed',
-        icon: <Sparkles size={17} />,
-        onSelect: handleLoadSamples,
-      });
-    }
-
     list.push({
       id: 'shortcuts',
       group: 'Help',
@@ -422,14 +399,7 @@ export default function App() {
     });
 
     return list;
-  }, [
-    data.tasks,
-    handleExportBackup,
-    handleLoadSamples,
-    navigate,
-    openQuickAdd,
-    requestImport,
-  ]);
+  }, [data.tasks, handleExportBackup, navigate, openQuickAdd, requestImport]);
 
   const deleteTaskDescendantCount = deleteTaskTarget
     ? Math.max(0, getSubtreeTasks(data.tasks, deleteTaskTarget.id).length - 1)
@@ -452,7 +422,6 @@ export default function App() {
       onExportBackup={sidebarAction(handleExportBackup)}
       onRequestImport={sidebarAction(requestImport)}
       onOpenShortcuts={sidebarAction(() => setShortcutsOpen(true))}
-      onLoadSamples={sidebarAction(handleLoadSamples)}
       onCloseMobile={inDrawer ? () => setMobileNavOpen(false) : undefined}
     />
   );
@@ -550,7 +519,6 @@ export default function App() {
               onQuickDeleteTask={handleQuickDeleteTask}
               onTagClick={handleTagClick}
               onOpenQuickAdd={openQuickAdd}
-              onLoadSamples={handleLoadSamples}
             />
           </div>
         </main>

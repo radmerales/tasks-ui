@@ -12,7 +12,6 @@ import {
   MoreHorizontal,
   Plus,
   Settings2,
-  Sparkles,
   Tag as TagIcon,
   Upload,
   X,
@@ -41,7 +40,6 @@ export interface SidebarProps {
   onExportBackup: () => void;
   onRequestImport: () => void;
   onOpenShortcuts: () => void;
-  onLoadSamples: () => void;
   onCloseMobile?: () => void;
 }
 
@@ -144,7 +142,6 @@ export function SidebarContent({
   onExportBackup,
   onRequestImport,
   onOpenShortcuts,
-  onLoadSamples,
   onCloseMobile,
 }: SidebarProps) {
   const [collapsedTags, setCollapsedTags] = useState<Set<string>>(() => new Set());
@@ -374,12 +371,6 @@ export function SidebarContent({
                 <Upload size={15} className="text-muted" aria-hidden="true" />
                 Import backup
               </DropdownMenu.Item>
-              {data.tasks.length === 0 && (
-                <DropdownMenu.Item className="menu-item" onSelect={onLoadSamples}>
-                  <Sparkles size={15} className="text-muted" aria-hidden="true" />
-                  Load sample tasks
-                </DropdownMenu.Item>
-              )}
               <DropdownMenu.Separator className="menu-separator" />
               <DropdownMenu.Item className="menu-item" onSelect={onOpenShortcuts}>
                 <Keyboard size={15} className="text-muted" aria-hidden="true" />

@@ -1,14 +1,54 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { DB_NAME, DB_VERSION, STORAGE_KEY, STORE_NAME } from '../../src/lib/constants';
+import { formatLocalDate } from '../../src/lib/dates';
+import { createSampleData } from '../../src/lib/sample-data';
 
 async function openFresh(page: import('@playwright/test').Page) {
   await page.goto('./');
   await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
 }
 
-async function loadSamples(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: 'Load sample tasks' }).click();
+/**
+ * Seeds the documented IndexedDB shape directly, the same way existing local data
+ * would be present, then reloads so the app loads it through its normal startup path.
+ */
+async function loadSamples(page: Page) {
+  const data = createSampleData(formatLocalDate(new Date()));
+  await page.evaluate(
+    async ({ dbName, dbVersion, storeName, storageKey, value }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(dbName, dbVersion);
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains(storeName)) {
+            request.result.createObjectStore(storeName);
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).put(value, storageKey);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      } finally {
+        db.close();
+      }
+    },
+    {
+      dbName: DB_NAME,
+      dbVersion: DB_VERSION,
+      storeName: STORE_NAME,
+      storageKey: STORAGE_KEY,
+      value: data,
+    },
+  );
+  await page.reload();
   await expect(page.getByTestId('task-row').first()).toBeVisible();
 }
 
@@ -277,6 +317,29 @@ test.describe('Tasks UI', () => {
     await expect(createdRow).not.toContainText('Tomorrow');
   });
 
+  test('load sample tasks is removed from the empty state, data menu, and command panel', async ({
+    page,
+  }) => {
+    await openFresh(page);
+
+    await expect(page.getByRole('button', { name: 'Load sample tasks' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /sample/i })).toHaveCount(0);
+
+    await openDataMenu(page);
+    await expect(page.getByRole('menuitem', { name: /sample/i })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Export backup (.json)' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Import backup' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.press('/');
+    const palette = page.getByRole('dialog', { name: 'Command panel' });
+    await expect(palette).toBeVisible();
+    await page.getByTestId('command-input').fill('sample');
+    await expect(palette.getByRole('option')).toHaveCount(0);
+    await expect(palette).toContainText('No matching commands');
+    await page.keyboard.press('Escape');
+  });
+
   test('/ opens the command panel with keyboard navigation and runs commands', async ({ page }) => {
     await openFresh(page);
     await page.keyboard.press('/');
@@ -320,7 +383,7 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('sample tasks, Today, Upcoming, completion with undo, and Completed view', async ({ page }) => {
+  test('seeded tasks, Today, Upcoming, completion with undo, and Completed view', async ({ page }) => {
     await openFresh(page);
     await loadSamples(page);
     // Tags are the only grouping layer, so all open sample root tasks live in Inbox.
