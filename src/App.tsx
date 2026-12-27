@@ -36,8 +36,7 @@ import {
   TaskViewContent,
   ViewHeader,
 } from './components/TaskViews';
-import { backupFilename, buildIcs, calendarFilename } from './lib/calendar';
-import { createBackup, parseBackupFile } from './lib/backup';
+import { backupFilename, createBackup, parseBackupFile } from './lib/backup';
 import { LIMITS } from './lib/constants';
 import { downloadFile } from './lib/download';
 import { parseHash, viewToHash } from './lib/router';
@@ -45,7 +44,7 @@ import { getSubtreeTasks } from './lib/hierarchy';
 import { getListName, taskMatchesView } from './lib/selectors';
 import { useTasks } from './lib/store';
 import { summarizeTags } from './lib/tags';
-import { isTaskOpen, nextTaskStatus } from './lib/task-status';
+import { nextTaskStatus } from './lib/task-status';
 import { useToast } from './lib/toast';
 import { useToday } from './lib/useToday';
 import type { AppData, Task, TaskList, View } from './types';
@@ -271,22 +270,6 @@ export default function App() {
     toast({ message: 'Backup downloaded' });
   }, [data, toast, today]);
 
-  const handleExportIcs = useCallback(() => {
-    const datedOpenTasks = data.tasks.filter(
-      (task) => task.parentId === null && isTaskOpen(task) && task.dueDate,
-    );
-    if (datedOpenTasks.length === 0) {
-      toast({ message: 'Add a due date to a task before exporting a calendar.' });
-      return;
-    }
-    downloadFile(
-      calendarFilename(today),
-      buildIcs(datedOpenTasks, data.lists),
-      'text/calendar;charset=utf-8',
-    );
-    toast({ message: 'Calendar file downloaded' });
-  }, [data.lists, data.tasks, toast, today]);
-
   const requestImport = useCallback(() => {
     fileInputRef.current?.click();
   }, []);
@@ -449,7 +432,7 @@ export default function App() {
     list.push(
       {
         id: 'export-backup',
-        group: 'Backup & calendar',
+        group: 'Backup',
         label: 'Export backup (.json)',
         description: 'Download all tasks and lists',
         keywords: 'download save json backup data',
@@ -458,28 +441,19 @@ export default function App() {
       },
       {
         id: 'import-backup',
-        group: 'Backup & calendar',
+        group: 'Backup',
         label: 'Import backup…',
         description: 'Restore tasks and lists from a JSON file',
         keywords: 'upload restore json backup data',
         icon: <Upload size={17} />,
         onSelect: requestImport,
       },
-      {
-        id: 'export-ics',
-        group: 'Backup & calendar',
-        label: 'Export calendar (.ics)',
-        description: 'Open, dated tasks as all-day events',
-        keywords: 'calendar ics download google apple outlook',
-        icon: <CalendarDays size={17} />,
-        onSelect: handleExportIcs,
-      },
     );
 
     if (data.tasks.length === 0) {
       list.push({
         id: 'load-samples',
-        group: 'Backup & calendar',
+        group: 'Backup',
         label: 'Load sample tasks',
         description: 'Try the app with a few example tasks and lists',
         keywords: 'demo example sample starter seed',
@@ -503,7 +477,6 @@ export default function App() {
     data.lists,
     data.tasks,
     handleExportBackup,
-    handleExportIcs,
     handleLoadSamples,
     navigate,
     openQuickAdd,
@@ -545,7 +518,6 @@ export default function App() {
       }}
       onExportBackup={sidebarAction(handleExportBackup)}
       onRequestImport={sidebarAction(requestImport)}
-      onExportIcs={sidebarAction(handleExportIcs)}
       onOpenShortcuts={sidebarAction(() => setShortcutsOpen(true))}
       onLoadSamples={sidebarAction(handleLoadSamples)}
       onCloseMobile={inDrawer ? () => setMobileNavOpen(false) : undefined}

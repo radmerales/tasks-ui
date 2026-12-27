@@ -218,6 +218,10 @@ export const backupFileSchema = rawBackupFileSchema.transform((raw) => ({
 
 export type BackupFile = z.infer<typeof backupFileSchema>;
 
+export function backupFilename(today: string): string {
+  return `tasks-backup-${today}.json`;
+}
+
 export function createBackup(data: AppData, now: Date = new Date()): BackupFile {
   return {
     app: 'tasks-ui',

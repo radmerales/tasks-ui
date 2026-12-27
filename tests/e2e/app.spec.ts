@@ -384,7 +384,9 @@ test.describe('Tasks UI', () => {
     await expect(todoRow.getByTestId('task-status').getByTestId('status-doing-fill')).toHaveCount(0);
   });
 
-  test('task details edit fields, validate tags, and generate calendar exports', async ({ page }) => {
+  test('task details edit fields, validate tags, and generate a Google Calendar link', async ({
+    page,
+  }) => {
     await openFresh(page);
     await loadSamples(page);
 
@@ -433,18 +435,8 @@ test.describe('Tasks UI', () => {
     await expect(calendarLink).toHaveAttribute('target', '_blank');
     expect(await calendarLink.getAttribute('rel')).toContain('noopener');
     expect(await calendarLink.getAttribute('rel')).toContain('noreferrer');
-
-    // Single-task .ics download.
-    const icsDownloadPromise = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: 'Download .ics' }).click();
-    const icsDownload = await icsDownloadPromise;
-    expect(icsDownload.suggestedFilename()).toBe('task-buy-weekly-groceries.ics');
-    const icsPath = await icsDownload.path();
-    const icsText = await readFile(icsPath, 'utf8');
-    expect(icsText).toContain('BEGIN:VCALENDAR');
-    expect(icsText).toContain('DTSTART;VALUE=DATE:20270615');
-    expect(icsText).toContain('DTEND;VALUE=DATE:20270616');
-    expect(icsText).toContain('SUMMARY:Buy weekly groceries');
+    // Calendar export (.ics) is not offered anywhere in task details.
+    await expect(dialog.getByRole('button', { name: /Download \.ics/ })).toHaveCount(0);
 
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await expect(dialog).toHaveCount(0);
@@ -529,7 +521,7 @@ test.describe('Tasks UI', () => {
     await expect(page.getByText('Temporary task')).toHaveCount(0);
   });
 
-  test('backup export, import validation, replacement, and calendar export', async ({ page }) => {
+  test('backup export, import validation, and replacement', async ({ page }) => {
     await openFresh(page);
     await loadSamples(page);
 
@@ -571,16 +563,6 @@ test.describe('Tasks UI', () => {
       status: 'todo',
       parentId: 'sample-review-brief',
     });
-
-    // Export calendar (.ics) for all open dated tasks.
-    await openDataMenu(page);
-    const calendarDownloadPromise = page.waitForEvent('download');
-    await page.getByRole('menuitem', { name: 'Export calendar (.ics)' }).click();
-    const calendarDownload = await calendarDownloadPromise;
-    expect(calendarDownload.suggestedFilename()).toMatch(/^tasks-\d{4}-\d{2}-\d{2}\.ics$/);
-    const calendarText = await readFile(await calendarDownload.path(), 'utf8');
-    expect((calendarText.match(/BEGIN:VEVENT/g) ?? []).length).toBe(6);
-    expect(calendarText).toContain('\r\n');
 
     // Invalid import shows a friendly error and keeps data intact.
     const invalidFile = page.waitForEvent('filechooser');
@@ -644,14 +626,25 @@ test.describe('Tasks UI', () => {
     ).toBeVisible();
   });
 
-  test('data menu: shortcut help and empty-calendar guard', async ({ page }) => {
+  test('calendar export is removed from the data menu and command panel', async ({ page }) => {
     await openFresh(page);
     await openDataMenu(page);
-    await page.getByRole('menuitem', { name: 'Export calendar (.ics)' }).click();
-    await expect(
-      page.getByRole('status').filter({ hasText: 'Add a due date to a task before exporting a calendar.' }),
-    ).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Export backup (.json)' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Import backup' })).toBeVisible();
+    // No calendar export entry in the data menu.
+    await expect(page.getByRole('menuitem', { name: /calendar|\.ics/i })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
 
+    // No calendar export command in the command panel.
+    await page.keyboard.press('/');
+    await page.getByTestId('command-input').fill('calendar');
+    await expect(page.getByText('No matching commands')).toBeVisible();
+    await expect(page.getByRole('option')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Command panel' })).toHaveCount(0);
+
+    // Backup actions and shortcut help remain available.
     await openDataMenu(page);
     await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
     await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();

@@ -17,14 +17,14 @@ Tasks UI is a static, local-first web app. It has no backend, no login, no API k
 
 Nothing, unless you explicitly choose to export or open something:
 
-- **Export backup / Export calendar** downloads a file using your browser's normal download flow.
+- **Export backup** downloads a JSON file using your browser's normal download flow. Tasks UI has no calendar export.
 - **Add to Google Calendar** opens a prefilled Google Calendar page in a new tab. The task title, due date, description, and tags are placed in that link's query string, so Google receives them only when you click the link and save the event.
 - **Your GitHub Pages host** (and any CDN in front of it) can see standard web request metadata such as your IP address when loading the site, as with any website. It never sees your tasks.
 
 ## Important limitations
 
 - **Clearing site data removes your tasks.** Browsers can evict local storage under storage pressure, and private browsing clears it when the window closes. Export a JSON backup regularly.
-- **One-way calendar integration.** Tasks can be added to Google Calendar or exported as `.ics` files, but edits and deletions in your calendar do not sync back. Editing calendar events through an API requires OAuth, which this app deliberately does not use.
+- **One-way Google Calendar link.** A dated task can open a prefilled Google Calendar event, but edits and deletions in your calendar do not sync back, and there is no `.ics` or bulk calendar export. Editing calendar events through an API requires OAuth, which this app deliberately does not use.
 - **No cross-device sync or collaboration.** Data stays in one browser profile on one device.
 - **GitHub Pages header limits.** GitHub Pages does not let the project set arbitrary HTTP response headers. The CSP is injected with a `<meta>` tag; header-only controls such as `frame-ancestors` are not available. Because there are no credentials or user accounts, clickjacking exposure is limited to UI redress, not data theft.
 

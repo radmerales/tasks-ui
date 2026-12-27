@@ -3,7 +3,6 @@ import {
   CalendarPlus,
   ChevronDown,
   ChevronRight,
-  Download,
   ExternalLink,
   ListTree,
   Plus,
@@ -12,14 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { buildGoogleCalendarUrl, buildIcs, taskIcsFilename } from '../lib/calendar';
+import { buildGoogleCalendarUrl } from '../lib/calendar';
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
-import { downloadFile } from '../lib/download';
 import { getDirectChildren, getSubtaskProgress, getTaskDepth } from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
 import { parseTagInput } from '../lib/tags';
-import { useToast } from '../lib/toast';
 import type { Task, TaskList } from '../types';
 import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
@@ -50,7 +47,6 @@ export function TaskDetail({
   onRequestDelete,
 }: TaskDetailProps) {
   const { updateTask, addSubtask, flushPersistence } = useTasks();
-  const { toast } = useToast();
 
   const isSubtask = task.parentId !== null;
   const isDone = task.status === 'done';
@@ -183,16 +179,6 @@ export function TaskDetail({
     // Wait for IndexedDB so closing the pop-up or reloading right away never drops edits.
     await flushPersistence();
     onClose();
-  }
-
-  function handleDownloadIcs() {
-    if (isSubtask || !hasValidDueDate) return;
-    const ics = buildIcs([previewTask], lists, {
-      now: new Date(),
-      calendarName: previewTask.title,
-    });
-    downloadFile(taskIcsFilename(previewTask.title, task.id), ics, 'text/calendar;charset=utf-8');
-    toast({ message: 'Calendar file downloaded' });
   }
 
   return (
@@ -519,7 +505,7 @@ export function TaskDetail({
                     Calendar
                   </h3>
                   <p className="mt-1.5 text-xs leading-5 text-muted">
-                    Add this task as an all-day event, or download it for another calendar app.
+                    Open Google Calendar with this task prefilled as an all-day event.
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <a
@@ -533,18 +519,10 @@ export function TaskDetail({
                       Add to Google Calendar
                       <ExternalLink size={12} className="text-faint" aria-hidden="true" />
                     </a>
-                    <button
-                      type="button"
-                      onClick={handleDownloadIcs}
-                      className="btn btn-secondary px-3 py-2 text-xs"
-                    >
-                      <Download size={14} className="text-muted" aria-hidden="true" />
-                      Download .ics
-                    </button>
                   </div>
                   <p className="mt-2.5 text-[11px] leading-4 text-faint">
-                    Calendar exports are one-way. Editing or deleting the event later won't change
-                    this task.
+                    This link is one-way. Editing or deleting the event later won't change this
+                    task.
                   </p>
                 </section>
               )}

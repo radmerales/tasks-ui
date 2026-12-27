@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBackup, parseBackupFile } from './backup';
+import { backupFilename, createBackup, parseBackupFile } from './backup';
 import { LIMITS } from './constants';
 import { createSampleData } from './sample-data';
 import { DATA_VERSION, INBOX_ID } from '../types';
@@ -43,6 +43,10 @@ function toLegacyV1Backup(backup: ReturnType<typeof createBackup>, includeSubtas
 }
 
 describe('backup export and import', () => {
+  it('names exported backup files by local date', () => {
+    expect(backupFilename(TODAY)).toBe('tasks-backup-2026-12-27.json');
+  });
+
   it('round-trips a version 2 backup with nested task elements', () => {
     const data = createSampleData(TODAY, NOW);
     const backup = createBackup(data, NOW);

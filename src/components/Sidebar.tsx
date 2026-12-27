@@ -46,7 +46,6 @@ export interface SidebarProps {
   onRequestDeleteList: (list: TaskList) => void;
   onExportBackup: () => void;
   onRequestImport: () => void;
-  onExportIcs: () => void;
   onOpenShortcuts: () => void;
   onLoadSamples: () => void;
   onCloseMobile?: () => void;
@@ -109,7 +108,6 @@ export function SidebarContent({
   onRequestDeleteList,
   onExportBackup,
   onRequestImport,
-  onExportIcs,
   onOpenShortcuts,
   onLoadSamples,
   onCloseMobile,
@@ -352,10 +350,6 @@ export function SidebarContent({
               <DropdownMenu.Item className="menu-item" onSelect={onRequestImport}>
                 <Upload size={15} className="text-muted" aria-hidden="true" />
                 Import backup
-              </DropdownMenu.Item>
-              <DropdownMenu.Item className="menu-item" onSelect={onExportIcs}>
-                <CalendarDays size={15} className="text-muted" aria-hidden="true" />
-                Export calendar (.ics)
               </DropdownMenu.Item>
               {data.tasks.length === 0 && (
                 <DropdownMenu.Item className="menu-item" onSelect={onLoadSamples}>

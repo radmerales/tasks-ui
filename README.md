@@ -16,14 +16,14 @@ Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and
 ## Features
 
 - **Quick add with `t`** — add a task in seconds. Hashtags auto-format inline into removable tag pills as you type (for example `Email Sam about launch #work #urgent`), and are left out of the task title. Typing `#` shows suggestions from your existing tags, ordered by usage. Cycle them with `↑`/`↓`, `Tab`, or `Shift+Tab`; press `Enter` to turn the highlighted suggestion into a pill without adding the task yet; press `Space` to end suggestions, commit the typed hashtag as a pill, and add a space. With no suggestion open, `Enter` adds the task and keeps quick add open for consecutive entry. `Backspace` at the start of the input removes the last pill or character. Set a list and due date from the same row.
-- **Command panel with `/`** — search every action: add a task, jump to any view/list/tag, export backups or calendars, and view shortcuts. Full keyboard navigation with arrow keys, `Home`/`End`, `Enter`, and `Esc`.
+- **Command panel with `/`** — search every action: add a task, jump to any view/list/tag, export or import backups, and view shortcuts. Full keyboard navigation with arrow keys, `Home`/`End`, `Enter`, and `Esc`.
 - **Todoist-inspired views** — Inbox, Today (with an Overdue section), Upcoming grouped by day, Completed, custom lists, and tag filters.
-- **Three task states** — click a task's status circle to cycle **To do → Doing → Done → To do**. To do is an empty circle, Doing is a half-filled circle, and Done is a filled circle with a check. Doing tasks stay in Inbox, Today, Upcoming, lists, and tags, count as open, and appear in calendar exports. The task menu offers the same next step explicitly (**Start task**, **Complete task**, **Mark as to do**).
-- **Task management** — create, edit, complete with undo, and delete with confirmation and undo. Clicking a task opens a centered **task details pop-up** (not a side panel) with title, description, due date, list, tags, subtasks, and calendar actions; the pop-up body scrolls while its header and footer stay in place.
+- **Three task states** — click a task's status circle to cycle **To do → Doing → Done → To do**. To do is an empty circle, Doing is a half-filled circle, and Done is a filled circle with a check. Doing tasks stay in Inbox, Today, Upcoming, lists, and tags and count as open. The task menu offers the same next step explicitly (**Start task**, **Complete task**, **Mark as to do**).
+- **Task management** — create, edit, complete with undo, and delete with confirmation and undo. Clicking a task opens a centered **task details pop-up** (not a side panel) with title, description, due date, list, tags, subtasks, and an optional Add to Google Calendar link; the pop-up body scrolls while its header and footer stay in place.
 - **Subtasks are real task elements** — every subtask is stored as its own task with a `parentId`, its own title, description, three-state status circle, and its own nested subtasks (up to 5 levels below the root). Add a subtask from Task details or a root task's **Add subtask** menu action; it is saved immediately as its own task element. Open subtasks render as nested rows under their ancestors, with progress counts that include every descendant. Clicking a nested subtask opens its own **Subtask details** pop-up showing its parent context, where you can rename it, add notes, add more subtasks, cycle child statuses, or delete it. Subtasks inherit their parent's list, moving a root task moves its whole branch, and subtasks do not carry separate due dates or tags. Completing a task (To do → Doing → Done) leaves descendants alone when entering Doing, checks off every descendant when entering Done, and resets the branch to To do when reopened; Undo restores the exact status of every task in the subtree.
 - **Lists** — create, rename, and delete lists. Deleting a list moves its tasks to Inbox instead of deleting them.
 - **Tags with `#`** — normalized case-insensitively, validated, clickable from any task, and summarized in the sidebar.
-- **Calendar without an account** — add a dated task to Google Calendar with a prefilled all-day event link, download a single task as `.ics`, or export every open dated task as `.ics` for Google Calendar, Apple Calendar, or Outlook.
+- **Google Calendar link without an account** — add a dated root task to Google Calendar with a prefilled all-day event link. There is no calendar export or `.ics` functionality.
 - **Local backups** — export everything as version 2 JSON (tasks, nested task elements, lists) and import it back with strict validation and a replacement preview. Older version 1 backups with embedded subtasks and legacy `completed` booleans migrate automatically.
 - **Local-first and responsive** — IndexedDB persistence, multi-tab sync via `BroadcastChannel`, a mobile drawer and quick-add controls, reduced-motion support, and WCAG A/AA automation checks.
 
@@ -57,13 +57,13 @@ Quick add pre-fills sensible defaults for the view you are in, and every chip ca
 | Tag filter | Inbox | none | active tag |
 | Completed | Opens Inbox first | none | — |
 
-## Calendar integration
+## Google Calendar link
 
-Tasks UI deliberately has no OAuth or Google account connection. That means:
+Tasks UI deliberately has no OAuth, Google account connection, or calendar export. The only calendar feature is a one-way template link:
 
-- **Add to Google Calendar** opens `calendar.google.com` with an all-day event prefilled from the task title, due date, description, and tags. Google asks you to save it; Tasks UI never talks to Google's API.
-- **Download .ics** in task details exports one task. **Export calendar (.ics)** in the data menu exports all open tasks that have a due date. The generated calendar follows RFC 5545 (escaped text, 75-octet line folding, stable task UIDs, exclusive all-day end dates).
-- **One-way only.** Editing or deleting an event in your calendar does not change the task, and changing a task does not update an event you already added. Tasks without a due date and completed tasks are not included in the full export. Subtasks stay in Tasks UI with their parent and are not added as calendar events.
+- **Add to Google Calendar** appears in Task details for a dated root task. It opens `calendar.google.com` with an all-day event prefilled from the task title, due date, description, and tags. Google asks you to save it; Tasks UI never talks to Google's API.
+- **One-way only.** Editing or deleting an event in your calendar does not change the task, and changing a task does not update an event you already added.
+- **No calendar export.** There is no `.ics` download, no bulk calendar export, and no calendar export entry in the data menu or command panel.
 - **No API event editing.** Google Calendar's API requires per-user OAuth to write events. Any anonymous "edit calendar" link would expose calendar control, so it is not supported.
 
 > Google Calendar is a trademark of Google LLC. Tasks UI is an independent project and is not affiliated with Google or Doist (Todoist).
@@ -102,7 +102,7 @@ src/
     store.tsx             TaskProvider, mutations, IndexedDB persistence, tab sync
     storage.ts            IndexedDB + in-memory adapters
     backup.ts             v1/v2 JSON export/import, legacy subtask flattening
-    calendar.ts           RFC 5545 .ics + Google Calendar template links
+    calendar.ts           Google Calendar template link builder
     dates.ts              local date-only helpers (no timezone drift)
     hierarchy.ts          nested task navigation, subtrees, depth, and progress
     quick-add.ts          inline pill editor segments and tag suggestion ranking
