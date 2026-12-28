@@ -293,7 +293,7 @@ export default function App() {
       position: TaskDropPosition = 'after',
     ) => {
       const task = data.tasks.find((entry) => entry.id === taskId);
-      if (!task || task.parentId !== null) return;
+      if (!task || task.status === 'done') return;
       const snapshot = moveTaskToDate(taskId, dueDate, targetId, position);
       if (!snapshot) return;
       toast({

@@ -539,7 +539,19 @@ export function TaskProvider({
       if (dueDate !== null && !isValidDateString(dueDate)) return null;
       const previous = dataRef.current;
       const task = previous.tasks.find((entry) => entry.id === taskId);
-      if (!task || task.parentId !== null || task.status === 'done') return null;
+      if (!task || task.status === 'done') return null;
+
+      // Subtasks keep their checklist position and only move to the dropped date.
+      if (task.parentId !== null) {
+        if (task.dueDate === dueDate) return null;
+        const now = new Date().toISOString();
+        const updated: Task = { ...task, dueDate, updatedAt: now };
+        mutate((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((entry) => (entry.id === taskId ? updated : entry)),
+        }));
+        return [task];
+      }
 
       if (targetId !== null) {
         const target = previous.tasks.find((entry) => entry.id === targetId);

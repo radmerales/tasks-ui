@@ -20,6 +20,7 @@ import { useTasks } from '../lib/store';
 import { statusMenuLabel } from '../lib/task-status';
 import type { Task, TaskDropPosition } from '../types';
 import { DatePickerContent } from './DatePickerContent';
+import { SubtaskIcon } from './SubtaskIcon';
 import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
 
@@ -267,6 +268,7 @@ function SubtaskItem({
               />
             </Popover.Root>
           )}
+          <SubtaskIcon size={11} />
           <button
             type="button"
             onClick={(event) => {
@@ -482,6 +484,8 @@ export function TaskRow({
               />
             </Popover.Root>
           )}
+
+          {task.parentId !== null && <SubtaskIcon />}
 
           <button
             type="button"

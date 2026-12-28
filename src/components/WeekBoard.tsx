@@ -1,8 +1,9 @@
-import { GripVertical } from 'lucide-react';
+import { CalendarDays, GripVertical } from 'lucide-react';
 import { useCallback, useMemo, useState, type DragEvent } from 'react';
 import { cn } from '../lib/cn';
 import {
   formatDayNumber,
+  formatDueLabel,
   formatWeekdayDate,
   formatWeekdayShort,
   getNextDays,
@@ -10,6 +11,7 @@ import {
 import { getOpenSubtasks } from '../lib/hierarchy';
 import { getBacklogTasks, getTasksForView } from '../lib/selectors';
 import type { AppData, Task, TaskDropPosition } from '../types';
+import { SubtaskIcon } from './SubtaskIcon';
 import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
 
@@ -38,12 +40,26 @@ const MAX_VISIBLE_TAGS = 3;
 interface WeekSubtaskItemProps {
   task: Task;
   allTasks: Task[];
+  today: string;
   onOpen: (task: Task) => void;
   onToggle: (task: Task, reverse?: boolean) => void;
 }
 
-function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemProps) {
+function WeekSubtaskItem({
+  task,
+  allTasks,
+  today,
+  onOpen,
+  onToggle,
+}: WeekSubtaskItemProps) {
   const children = getOpenSubtasks(allTasks, task.id);
+  const dueDate = task.dueDate;
+  const dateTone =
+    dueDate !== null && dueDate < today
+      ? 'text-danger'
+      : dueDate === today
+        ? 'text-today'
+        : 'text-upcoming';
 
   return (
     <li data-testid="subtask-row" data-task-id={task.id} data-status={task.status}>
@@ -56,21 +72,38 @@ function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemPr
           testId="subtask-status"
           className="mt-px"
         />
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpen(task);
-          }}
-          title={task.title}
-          className={cn(
-            'line-clamp-2 min-w-0 flex-1 text-left text-[11px] leading-[15px] font-normal break-words outline-none',
-            task.status === 'done' ? 'text-faint line-through' : 'text-muted hover:text-ink',
+        <SubtaskIcon size={10} className="mt-[3px]" />
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(task);
+            }}
+            title={task.title}
+            className={cn(
+              'line-clamp-2 block w-full text-left text-[11px] leading-[15px] font-normal break-words outline-none',
+              task.status === 'done' ? 'text-faint line-through' : 'text-muted hover:text-ink',
+            )}
+            data-testid="subtask-title"
+          >
+            {task.title}
+          </button>
+          {dueDate !== null && (
+            <span
+              className={cn(
+                'mt-0.5 inline-flex items-center gap-1 text-[10px] leading-4 font-medium',
+                task.status === 'done' ? 'text-faint' : dateTone,
+              )}
+              title={`Due ${formatDueLabel(dueDate, today)}`}
+              data-testid="subtask-due-date"
+              data-due-date={dueDate}
+            >
+              <CalendarDays size={10} aria-hidden="true" />
+              {formatDueLabel(dueDate, today)}
+            </span>
           )}
-          data-testid="subtask-title"
-        >
-          {task.title}
-        </button>
+        </div>
       </div>
       {children.length > 0 && (
         <ul
@@ -82,6 +115,7 @@ function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemPr
               key={child.id}
               task={child}
               allTasks={allTasks}
+              today={today}
               onOpen={onOpen}
               onToggle={onToggle}
             />
@@ -95,6 +129,7 @@ function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemPr
 interface WeekTaskCardProps {
   task: Task;
   allTasks: Task[];
+  today: string;
   columnDate: string | null;
   draggedTaskId: string | null;
   activeDrop: 'before' | 'after' | null;
@@ -119,6 +154,7 @@ interface WeekTaskCardProps {
 function WeekTaskCard({
   task,
   allTasks,
+  today,
   columnDate,
   draggedTaskId,
   activeDrop,
@@ -221,6 +257,7 @@ function WeekTaskCard({
           taskTitle={task.title}
           onToggle={(reverse) => onToggle(task, reverse)}
         />
+        {task.parentId !== null && <SubtaskIcon size={11} className="mt-[2px]" />}
         <button
           type="button"
           onClick={(event) => {
@@ -286,6 +323,7 @@ function WeekTaskCard({
               key={subtask.id}
               task={subtask}
               allTasks={allTasks}
+              today={today}
               onOpen={onOpen}
               onToggle={onToggle}
             />
@@ -365,12 +403,19 @@ export function WeekBoard({
       setDraggedTaskId(null);
       setDropTarget(null);
       const source = data.tasks.find((entry) => entry.id === draggedTaskId);
-      if (!source || source.parentId !== null) return;
+      if (!source || source.status === 'done') return;
       const columnDate = task.dueDate;
-      if (source.dueDate === columnDate) {
+      if (source.parentId !== null) {
+        onMoveTaskToDate(draggedTaskId, columnDate, null, 'after');
+      } else if (source.dueDate === columnDate) {
         onMoveTask(draggedTaskId, task.id, position);
       } else {
-        onMoveTaskToDate(draggedTaskId, columnDate, task.id, position);
+        onMoveTaskToDate(
+          draggedTaskId,
+          columnDate,
+          task.parentId === null ? task.id : null,
+          position,
+        );
       }
     },
     [data.tasks, draggedTaskId, onMoveTask, onMoveTaskToDate],
@@ -401,7 +446,7 @@ export function WeekBoard({
     setDraggedTaskId(null);
     setDropTarget(null);
     const source = data.tasks.find((entry) => entry.id === taskId);
-    if (!source || source.parentId !== null) return;
+    if (!source || source.status === 'done') return;
     onMoveTaskToDate(taskId, date, null, 'after');
   }
 
@@ -512,6 +557,7 @@ export function WeekBoard({
                       key={task.id}
                       task={task}
                       allTasks={data.tasks}
+                      today={today}
                       columnDate={column.date}
                       draggedTaskId={draggedTaskId}
                       activeDrop={activeDrop}

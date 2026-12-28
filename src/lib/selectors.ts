@@ -14,14 +14,10 @@ export function getInboxOpenCount(data: AppData): number {
   return data.tasks.filter((task) => task.parentId === null && isTaskOpen(task)).length;
 }
 
-/** Open root tasks that are due today or overdue. */
+/** Open tasks (including dated subtasks) that are due today or overdue. */
 export function getTodayCount(tasks: Task[], today: string): number {
   return tasks.filter(
-    (task) =>
-      task.parentId === null &&
-      isTaskOpen(task) &&
-      task.dueDate !== null &&
-      task.dueDate <= today,
+    (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
   ).length;
 }
 
@@ -48,8 +44,10 @@ function sortByDueThenOrder(a: Task, b: Task): number {
 }
 
 /**
- * Returns the root-level tasks that belong to a view, already in display order.
- * Subtasks are rendered nested under their parents rather than as standalone rows here.
+ * Returns the tasks that belong to a view, already in display order.
+ * Inbox, tags, and completed keep subtasks nested under their parents. Dated views
+ * (Today, 3 days, Upcoming) also include dated subtasks as standalone entries in
+ * addition to rendering them under their parents.
  * Callers pass today's local date so date logic stays deterministic and testable.
  */
 export function getTasksForView(data: AppData, view: View, today: string): Task[] {
@@ -59,14 +57,14 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
     case 'inbox':
       return roots.filter(isTaskOpen).sort(sortByOrder);
     case 'today':
-      return roots
+      return data.tasks
         .filter(
           (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
         )
         .sort(sortByDueThenOrder);
     case 'week': {
       const nextDays = new Set(getNextDays(today, 3));
-      return roots
+      return data.tasks
         .filter(
           (task) =>
             isTaskOpen(task) && task.dueDate !== null && nextDays.has(task.dueDate),
@@ -74,7 +72,7 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
         .sort(sortByDueThenOrder);
     }
     case 'upcoming':
-      return roots
+      return data.tasks
         .filter((task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate > today)
         .sort(sortByDueThenOrder);
     case 'completed':
