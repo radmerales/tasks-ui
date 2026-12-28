@@ -220,7 +220,7 @@ function SubtaskItem({
           className="mt-[1px]"
         />
         <div
-          className="min-w-0 flex-1 cursor-pointer"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2"
           onClick={(event) => {
             event.stopPropagation();
             onOpen(task);
@@ -232,18 +232,16 @@ function SubtaskItem({
               event.stopPropagation();
               onOpen(task);
             }}
-            className="block w-full truncate text-left text-[13px] leading-[19px] font-normal text-ink outline-none"
+            className="min-w-0 flex-1 truncate text-left text-[13px] leading-[19px] font-normal text-ink outline-none"
             data-testid="subtask-title"
           >
             {task.title}
           </button>
           {hasDescription && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs leading-4">
-              <span className="inline-flex items-center text-faint" title="Has a description">
-                <AlignLeft size={12} aria-hidden="true" />
-                <span className="sr-only">Has a description</span>
-              </span>
-            </div>
+            <span className="inline-flex shrink-0 items-center text-faint" title="Has a description">
+              <AlignLeft size={12} aria-hidden="true" />
+              <span className="sr-only">Has a description</span>
+            </span>
           )}
         </div>
         <button
@@ -316,10 +314,7 @@ export function TaskRow({
   const visibleTags = task.tags.slice(0, MAX_VISIBLE_TAGS);
   const hiddenTagCount = task.tags.length - visibleTags.length;
   const openSubtasks = isDone ? [] : getOpenSubtasks(allTasks, task.id);
-  const hasMeta =
-    task.dueDate !== null ||
-    task.description.trim().length > 0 ||
-    task.tags.length > 0;
+  const hasDescription = task.description.trim().length > 0;
   const activeDrop = dropTarget?.taskId === task.id ? dropTarget.position : null;
   const isDragging = draggedTaskId === task.id;
 
@@ -406,78 +401,83 @@ export function TaskRow({
         />
 
         <div
-          className="min-w-0 flex-1 cursor-pointer"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2"
           onClick={() => onOpen(task)}
           data-testid="task-content"
         >
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpen(task);
-          }}
-          className={cn(
-            'block w-full truncate text-left text-[14px] leading-[22px] font-normal outline-none',
-            isDone ? 'text-faint line-through' : 'text-ink',
+          {task.dueDate !== null && (
+            <span
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1 text-xs leading-4 font-medium',
+                isDone
+                  ? 'text-faint'
+                  : overdue
+                    ? 'text-danger'
+                    : dueToday
+                      ? 'text-today'
+                      : upcoming
+                        ? 'text-upcoming'
+                        : 'text-muted',
+              )}
+              data-testid="task-due-date"
+            >
+              <CalendarDays size={12} aria-hidden="true" />
+              {formatDueLabel(task.dueDate, today)}
+            </span>
           )}
-        >
-          {task.title}
-        </button>
 
-        {hasMeta && (
-          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs leading-4">
-            {task.description.trim().length > 0 && (
-              <span className="inline-flex items-center text-faint" title="Has a description">
-                <AlignLeft size={12} aria-hidden="true" />
-                <span className="sr-only">Has a description</span>
-              </span>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(task);
+            }}
+            className={cn(
+              'min-w-0 flex-1 truncate text-left text-[14px] leading-[22px] font-normal outline-none',
+              isDone ? 'text-faint line-through' : 'text-ink',
             )}
+            data-testid="task-title"
+          >
+            {task.title}
+          </button>
 
-            {task.dueDate !== null && (
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1 font-medium',
-                  isDone
-                    ? 'text-faint'
-                    : overdue
-                      ? 'text-danger'
-                      : dueToday
-                        ? 'text-today'
-                        : upcoming
-                          ? 'text-upcoming'
-                          : 'text-muted',
-                )}
-              >
-                <CalendarDays size={12} aria-hidden="true" />
-                {formatDueLabel(task.dueDate, today)}
-              </span>
-            )}
+          {visibleTags.length > 0 && (
+            <span
+              className="flex max-w-[50%] min-w-0 shrink items-center gap-1 overflow-hidden"
+              data-testid="task-tags"
+            >
+              {visibleTags.map((tag) => (
+                <TagPill
+                  key={tag}
+                  tag={tag}
+                  className="min-w-0"
+                  onClick={isDone ? undefined : () => onTagClick(tag)}
+                />
+              ))}
+              {hiddenTagCount > 0 && (
+                <span
+                  className="shrink-0 text-[11px] font-medium text-faint"
+                  title={task.tags
+                    .slice(MAX_VISIBLE_TAGS)
+                    .map((tag) => `#${tag}`)
+                    .join(' ')}
+                >
+                  +{hiddenTagCount}
+                </span>
+              )}
+            </span>
+          )}
 
-            {visibleTags.length > 0 && (
-              <span className="inline-flex flex-wrap items-center gap-1">
-                {visibleTags.map((tag) => (
-                  <TagPill
-                    key={tag}
-                    tag={tag}
-                    onClick={isDone ? undefined : () => onTagClick(tag)}
-                  />
-                ))}
-                {hiddenTagCount > 0 && (
-                  <span
-                    className="text-[11px] font-medium text-faint"
-                    title={task.tags
-                      .slice(MAX_VISIBLE_TAGS)
-                      .map((tag) => `#${tag}`)
-                      .join(' ')}
-                  >
-                    +{hiddenTagCount}
-                  </span>
-                )}
-              </span>
-            )}
-          </div>
-        )}
-
+          {hasDescription && (
+            <span
+              className="inline-flex shrink-0 items-center text-faint"
+              title="Has a description"
+              data-testid="task-description-indicator"
+            >
+              <AlignLeft size={12} aria-hidden="true" />
+              <span className="sr-only">Has a description</span>
+            </span>
+          )}
         </div>
 
         <div className="-mt-0.5 -mr-1 flex shrink-0 items-center gap-0.5">

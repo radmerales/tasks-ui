@@ -317,6 +317,41 @@ test.describe('Tasks UI', () => {
     await expect(createdRow).not.toContainText('Tomorrow');
   });
 
+  test('task properties sit on the title row in date, title, tags order', async ({ page }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    const input = page.getByLabel('Task title');
+    await input.fill('Inline layout #work #urgent @today ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+
+    const row = page.getByTestId('task-row').filter({ hasText: 'Inline layout' });
+    const due = row.getByTestId('task-due-date');
+    const title = row.getByTestId('task-title');
+    const tags = row.getByTestId('task-tags');
+    await expect(due).toHaveText('Today');
+    await expect(title).toHaveText('Inline layout');
+    await expect(tags).toContainText('#work');
+    await expect(tags).toContainText('#urgent');
+
+    const dueBox = await due.boundingBox();
+    const titleBox = await title.boundingBox();
+    const tagsBox = await tags.boundingBox();
+    expect(dueBox).not.toBeNull();
+    expect(titleBox).not.toBeNull();
+    expect(tagsBox).not.toBeNull();
+    if (dueBox && titleBox && tagsBox) {
+      // Date comes first, then the title, then tags, all vertically centered on one line.
+      expect(dueBox.x + dueBox.width).toBeLessThanOrEqual(titleBox.x);
+      expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(tagsBox.x);
+      const dueCenter = dueBox.y + dueBox.height / 2;
+      const titleCenter = titleBox.y + titleBox.height / 2;
+      const tagsCenter = tagsBox.y + tagsBox.height / 2;
+      expect(Math.abs(dueCenter - titleCenter)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(tagsCenter - titleCenter)).toBeLessThanOrEqual(1.5);
+    }
+  });
+
   test('clicking outside quick add closes and defocuses the add task panel', async ({ page }) => {
     await openFresh(page);
     await page.keyboard.press('t');
