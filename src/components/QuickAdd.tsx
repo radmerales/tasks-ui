@@ -105,6 +105,7 @@ export function QuickAdd({
   /** When set, quick add stays inline and adds subtasks directly to this main task. */
   const [subtaskParent, setSubtaskParent] = useState<Task | null>(null);
   const [addedSubtaskCount, setAddedSubtaskCount] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
 
@@ -148,6 +149,20 @@ export function QuickAdd({
   useEffect(() => {
     inputRef.current?.focus();
   }, [focusToken]);
+
+  // Clicking anywhere outside quick add (including portaled date popovers) dismisses it.
+  useEffect(() => {
+    function handleDocumentClick(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (containerRef.current?.contains(target)) return;
+      if (target.closest('[data-quick-add-popover]')) return;
+      onClose();
+    }
+
+    document.addEventListener('click', handleDocumentClick, true);
+    return () => document.removeEventListener('click', handleDocumentClick, true);
+  }, [onClose]);
 
   useEffect(() => {
     if (!showSuggestions) return;
@@ -412,7 +427,7 @@ export function QuickAdd({
   }
 
   return (
-    <div className="relative mb-3">
+    <div ref={containerRef} className="relative mb-3">
       <form
         onSubmit={handleFormSubmit}
         onKeyDown={handleFormKeyDown}
@@ -562,6 +577,7 @@ export function QuickAdd({
             <Popover.Portal>
               <Popover.Content
                 className="popover-content w-[272px]"
+                data-quick-add-popover="true"
                 sideOffset={6}
                 align="start"
                 collisionPadding={12}

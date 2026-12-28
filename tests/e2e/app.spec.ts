@@ -317,6 +317,41 @@ test.describe('Tasks UI', () => {
     await expect(createdRow).not.toContainText('Tomorrow');
   });
 
+  test('clicking outside quick add closes and defocuses the add task panel', async ({ page }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    let input = page.getByLabel('Task title');
+    await expect(input).toBeFocused();
+
+    // Interactions inside quick add stay open, including the portaled due date popover.
+    await page.getByRole('button', { name: 'Set a due date' }).click();
+    const popover = page.locator('[data-radix-popper-content-wrapper]');
+    await expect(popover).toBeVisible();
+    await popover.getByRole('button', { name: 'Tomorrow' }).click();
+    await expect(popover).toBeHidden();
+    await expect(page.getByTestId('quick-add')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Due Tomorrow/ })).toBeVisible();
+    await page.getByTestId('quick-add-editor').click();
+    await expect(input).toBeFocused();
+
+    // Clicking outside closes the panel and removes its focused input.
+    await page.getByRole('heading', { level: 1, name: 'Inbox' }).click();
+    await expect(page.getByTestId('quick-add')).toHaveCount(0);
+    await expect(input).toHaveCount(0);
+    await expect(page.getByTestId('add-task-trigger')).toBeVisible();
+
+    // Adding a task keeps quick add focused until the user clicks outside it.
+    await page.keyboard.press('t');
+    input = page.getByLabel('Task title');
+    await input.fill('Click away task');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('quick-add')).toBeVisible();
+    await expect(input).toBeFocused();
+    await page.getByRole('button', { name: 'Click away task', exact: true }).click();
+    await expect(page.getByTestId('quick-add')).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Task details' })).toBeVisible();
+  });
+
   test('load sample tasks is removed from the empty state, data menu, and command panel', async ({
     page,
   }) => {
