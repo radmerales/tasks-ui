@@ -17,7 +17,7 @@ interface WeekBoardProps {
   data: AppData;
   today: string;
   onOpenTask: (task: Task) => void;
-  onToggleTask: (task: Task) => void;
+  onToggleTask: (task: Task, reverse?: boolean) => void;
   onTagClick: (tag: string) => void;
   onMoveTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
   onMoveTaskToDate: (
@@ -39,7 +39,7 @@ interface WeekSubtaskItemProps {
   task: Task;
   allTasks: Task[];
   onOpen: (task: Task) => void;
-  onToggle: (task: Task) => void;
+  onToggle: (task: Task, reverse?: boolean) => void;
 }
 
 function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemProps) {
@@ -52,7 +52,7 @@ function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemPr
           small
           status={task.status}
           taskTitle={task.title}
-          onToggle={() => onToggle(task)}
+          onToggle={(reverse) => onToggle(task, reverse)}
           testId="subtask-status"
           className="mt-px"
         />
@@ -99,7 +99,7 @@ interface WeekTaskCardProps {
   draggedTaskId: string | null;
   activeDrop: 'before' | 'after' | null;
   onOpen: (task: Task) => void;
-  onToggle: (task: Task) => void;
+  onToggle: (task: Task, reverse?: boolean) => void;
   onTagClick: (tag: string) => void;
   onDragStartCard: (taskId: string) => void;
   onDragEndCard: () => void;
@@ -219,7 +219,7 @@ function WeekTaskCard({
           small
           status={task.status}
           taskTitle={task.title}
-          onToggle={() => onToggle(task)}
+          onToggle={(reverse) => onToggle(task, reverse)}
         />
         <button
           type="button"

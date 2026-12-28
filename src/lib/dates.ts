@@ -144,37 +144,6 @@ export function getNextDays(date: string, count: number): string[] {
   return Array.from({ length: count }, (_, index) => addDays(date, index));
 }
 
-/** The seven calendar dates (Sunday through Saturday) of the week containing `date`. */
-export function getWeekDates(date: string): string[] {
-  const parts = parseDateParts(date);
-  if (!parts) throw new Error(`Invalid date: ${date}`);
-  const weekday = new Date(
-    Date.UTC(parts.year, parts.month - 1, parts.day),
-  ).getUTCDay();
-  const start = addDays(date, -weekday);
-  return Array.from({ length: 7 }, (_, index) => addDays(start, index));
-}
-
-/** Compact range label for the week containing `date`, such as "Dec 28 – Jan 3". */
-export function formatWeekRange(date: string): string {
-  const week = getWeekDates(date);
-  const start = week[0] as string;
-  const end = week[6] as string;
-  const sameYear = start.slice(0, 4) === end.slice(0, 4);
-  const startLabel = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(asUtcDate(start));
-  const endLabel = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-    timeZone: 'UTC',
-  }).format(asUtcDate(end));
-  return `${startLabel} – ${endLabel}`;
-}
-
 export function formatFullDate(date: string): string {
   return new Intl.DateTimeFormat('en-US', {
     weekday: 'long',
