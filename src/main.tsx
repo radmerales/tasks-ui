@@ -5,6 +5,15 @@ import './index.css';
 import { TaskProvider } from './lib/store';
 import { ToastProvider } from './lib/toast';
 
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    const baseUrl = import.meta.env.BASE_URL;
+    navigator.serviceWorker.register(`${baseUrl}sw.js`, { scope: baseUrl }).catch((error) => {
+      console.error('Service worker registration failed:', error);
+    });
+  });
+}
+
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Root element not found');
 

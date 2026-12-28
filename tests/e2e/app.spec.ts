@@ -10,6 +10,43 @@ async function openFresh(page: import('@playwright/test').Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
 }
 
+async function swipeOnPage(page: Page, dx: number, dy: number) {
+  const heading = page.getByRole('heading', { level: 1 });
+  const box = await heading.boundingBox();
+  const viewport = page.viewportSize();
+  if (!box || !viewport) throw new Error('Missing heading or viewport for swipe');
+
+  const startX = viewport.width / 2;
+  const startY = box.y + box.height / 2;
+  const steps = Math.max(4, Math.ceil(Math.hypot(dx, dy) / 20));
+  const client = await page.context().newCDPSession(page);
+
+  try {
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: startX, y: startY, id: 1, radiusX: 1, radiusY: 1, force: 1 }],
+    });
+    for (let step = 1; step <= steps; step += 1) {
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [
+          {
+            x: startX + (dx * step) / steps,
+            y: startY + (dy * step) / steps,
+            id: 1,
+            radiusX: 1,
+            radiusY: 1,
+            force: 1,
+          },
+        ],
+      });
+    }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await client.detach();
+  }
+}
+
 /**
  * Seeds the documented IndexedDB shape directly, the same way existing local data
  * would be present, then reloads so the app loads it through its normal startup path.
@@ -1852,5 +1889,43 @@ test.describe('Tasks UI', () => {
     await page.getByTestId('command-input').fill('inbox');
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+  });
+
+  test.describe('mobile swipe actions', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('swipe down opens quick add and swipe left/right cycles tabs', async ({ page }) => {
+      await openFresh(page);
+
+      // A short horizontal nudge stays on the current tab.
+      await swipeOnPage(page, 30, 0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+
+      // Swiping down opens quick add and focuses the task title input.
+      await swipeOnPage(page, 0, 140);
+      const quickAdd = page.getByTestId('quick-add');
+      await expect(quickAdd).toBeVisible();
+      await expect(page.getByLabel('Task title')).toBeFocused();
+      await page.getByRole('button', { name: 'Close quick add' }).click();
+      await expect(quickAdd).toHaveCount(0);
+
+      // Swipe left advances through the primary tabs.
+      await swipeOnPage(page, -110, 0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+      await swipeOnPage(page, -110, 0);
+      await expect(page.getByRole('heading', { level: 1, name: '3 days' })).toBeVisible();
+
+      // Swipe right goes back, and wraps from Inbox to Completed.
+      await swipeOnPage(page, 110, 0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+      await swipeOnPage(page, 110, 0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+      await swipeOnPage(page, 110, 0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Completed' })).toBeVisible();
+
+      // Swipe left wraps forward from Completed to Inbox.
+      await swipeOnPage(page, -110, 0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+    });
   });
 });

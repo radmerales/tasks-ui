@@ -45,7 +45,7 @@ Your tasks are stored only in your browser (IndexedDB). Nothing is uploaded, and
 | `Home` / `End` | Jump to the first or last command result |
 | `Esc` | Dismiss tag/date suggestions first; otherwise close quick add, the command panel, a menu, or a dialog |
 
-Shortcuts are ignored while you are typing in a field or when another dialog is open. On touch devices, use the visible **+** and search buttons.
+Shortcuts are ignored while you are typing in a field or when another dialog is open. On touch devices, use the visible **+** and search buttons, swipe down at the top of a view to open quick add, and swipe left/right to cycle through Inbox, Today, 3 days, Upcoming, and Completed.
 
 ### Quick add context
 

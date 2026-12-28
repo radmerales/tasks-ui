@@ -39,6 +39,7 @@ import { LIMITS } from './lib/constants';
 import { formatWeekdayDate } from './lib/dates';
 import { downloadFile } from './lib/download';
 import { parseHash, viewToHash } from './lib/router';
+import { cyclePrimaryView, useSwipeActions } from './lib/swipe';
 import { getSubtreeTasks } from './lib/hierarchy';
 import { taskMatchesView } from './lib/selectors';
 import { useTasks } from './lib/store';
@@ -137,6 +138,13 @@ export default function App() {
     detailTask !== null ||
     deleteTaskTarget !== null ||
     pendingImport !== null;
+
+  const mainRef = useSwipeActions<HTMLElement>({
+    enabled: ready && !modalOpen,
+    onSwipeLeft: () => navigate(cyclePrimaryView(view, 'next')),
+    onSwipeRight: () => navigate(cyclePrimaryView(view, 'prev')),
+    onSwipeDown: openQuickAdd,
+  });
 
   // Global shortcuts: t for quick add, / for the command panel.
   useEffect(() => {
@@ -562,6 +570,7 @@ export default function App() {
 
         <main
           id="main-content"
+          ref={mainRef}
           tabIndex={-1}
           className="min-h-0 flex-1 overflow-y-auto outline-none"
         >

@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import type { View } from '../types';
+import {
+  SWIPE_DOWN_THRESHOLD,
+  SWIPE_HORIZONTAL_THRESHOLD,
+  cyclePrimaryView,
+  resolveSwipe,
+} from './swipe';
+
+describe('resolveSwipe', () => {
+  it('resolves horizontal swipes only when they are dominant and past threshold', () => {
+    expect(resolveSwipe(-SWIPE_HORIZONTAL_THRESHOLD, 0)).toBe('left');
+    expect(resolveSwipe(SWIPE_HORIZONTAL_THRESHOLD, 0)).toBe('right');
+    expect(resolveSwipe(-SWIPE_HORIZONTAL_THRESHOLD - 20, 10)).toBe('left');
+    expect(resolveSwipe(SWIPE_HORIZONTAL_THRESHOLD - 1, 0)).toBeNull();
+    expect(resolveSwipe(SWIPE_HORIZONTAL_THRESHOLD, SWIPE_HORIZONTAL_THRESHOLD)).toBeNull();
+  });
+
+  it('resolves downward swipes only when they are dominant and past threshold', () => {
+    expect(resolveSwipe(0, SWIPE_DOWN_THRESHOLD)).toBe('down');
+    expect(resolveSwipe(10, SWIPE_DOWN_THRESHOLD + 30)).toBe('down');
+    expect(resolveSwipe(0, SWIPE_DOWN_THRESHOLD - 1)).toBeNull();
+    expect(resolveSwipe(0, -SWIPE_DOWN_THRESHOLD - 30)).toBeNull();
+    expect(resolveSwipe(SWIPE_DOWN_THRESHOLD, SWIPE_DOWN_THRESHOLD)).toBeNull();
+  });
+});
+
+describe('cyclePrimaryView', () => {
+  it('cycles through primary tabs in both directions with wraparound', () => {
+    const expectedNext: View[] = [
+      { kind: 'today' },
+      { kind: 'week' },
+      { kind: 'upcoming' },
+      { kind: 'completed' },
+      { kind: 'inbox' },
+    ];
+
+    let view: View = { kind: 'inbox' };
+    for (const next of expectedNext) {
+      view = cyclePrimaryView(view, 'next');
+      expect(view).toEqual(next);
+    }
+
+    view = { kind: 'inbox' };
+    expect(cyclePrimaryView(view, 'prev')).toEqual({ kind: 'completed' });
+    expect(cyclePrimaryView({ kind: 'week' }, 'prev')).toEqual({ kind: 'today' });
+  });
+
+  it('starts and ends at the primary tabs from a tag view', () => {
+    expect(cyclePrimaryView({ kind: 'tag', tag: 'work' }, 'next')).toEqual({ kind: 'inbox' });
+    expect(cyclePrimaryView({ kind: 'tag', tag: 'work' }, 'prev')).toEqual({ kind: 'completed' });
+  });
+});
