@@ -380,6 +380,46 @@
     @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink;
   }
 
+  /* Three-day board: columns snap as full pages so none is left partially visible. */
+  .week-board-scroll {
+    --week-visible-columns: 1;
+  }
+
+  .week-board-track {
+    --week-gap: 0.5rem;
+    display: flex;
+    gap: var(--week-gap);
+  }
+
+  .week-board-column {
+    flex: 0 0
+      calc(
+        (100% - (var(--week-visible-columns) - 1) * var(--week-gap)) /
+          var(--week-visible-columns)
+      );
+    min-width: 0;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  @media (min-width: 640px) {
+    .week-board-scroll {
+      --week-visible-columns: 2;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .week-board-scroll {
+      --week-visible-columns: 3;
+    }
+  }
+
+  @media (min-width: 1536px) {
+    .week-board-scroll {
+      --week-visible-columns: 4;
+    }
+  }
+
   .kbd {
     @apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-line-strong bg-canvas px-1.5 font-sans text-[11px] font-medium text-muted;
     box-shadow: 0 1px 0 #e6e3e0;

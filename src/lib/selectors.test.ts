@@ -195,7 +195,7 @@ describe('sanitization', () => {
     expect(byId.get('child-a')).toMatchObject({
       parentId: 'root',
       tags: [],
-      dueDate: null,
+      dueDate: TODAY,
     });
     expect(byId.get('grandchild')).toMatchObject({ parentId: 'child-a' });
     expect(byId.get('orphan')?.parentId).toBeNull();

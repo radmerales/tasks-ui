@@ -320,7 +320,7 @@ export function SidebarContent({
             <NavRow
               active={isViewActive(view, { kind: 'week' })}
               icon={<Columns3 size={17} />}
-              label="Week"
+              label="3 days"
               onClick={() => go({ kind: 'week' })}
               testId="nav-week"
             />

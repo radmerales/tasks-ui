@@ -268,11 +268,8 @@ export default function App() {
         message = task.parentId === null ? 'Task reordered' : 'Moved to top level';
       } else {
         message = `Moved under "${destinationParent?.title ?? 'task'}"`;
-        if (
-          task.parentId === null &&
-          (task.dueDate !== null || task.tags.length > 0)
-        ) {
-          message += ' — due date and tags cleared';
+        if (task.parentId === null && task.tags.length > 0) {
+          message += ' — tags cleared';
         }
       }
       toast({
@@ -289,13 +286,18 @@ export default function App() {
   );
 
   const handleMoveTaskToDate = useCallback(
-    (taskId: string, dueDate: string, targetId: string | null = null, position: TaskDropPosition = 'after') => {
+    (
+      taskId: string,
+      dueDate: string | null,
+      targetId: string | null = null,
+      position: TaskDropPosition = 'after',
+    ) => {
       const task = data.tasks.find((entry) => entry.id === taskId);
-      if (!task || task.parentId !== null) return;
+      if (!task || task.status === 'done') return;
       const snapshot = moveTaskToDate(taskId, dueDate, targetId, position);
       if (!snapshot) return;
       toast({
-        message: `Moved to ${formatWeekdayDate(dueDate)}`,
+        message: dueDate === null ? 'Moved to Backlog tasks' : `Moved to ${formatWeekdayDate(dueDate)}`,
         action: {
           label: 'Undo',
           onClick: () => {
@@ -399,9 +401,9 @@ export default function App() {
       {
         id: 'go-week',
         group: 'Go to',
-        label: 'Week',
-        description: 'Plan tasks across this week',
-        keywords: 'open navigate week board',
+        label: '3 days',
+        description: 'Plan backlog and the next 3 days',
+        keywords: 'open navigate week three days board backlog',
         icon: <Columns3 size={17} />,
         onSelect: () => navigate({ kind: 'week' }),
       },

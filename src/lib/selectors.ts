@@ -14,19 +14,22 @@ export function getInboxOpenCount(data: AppData): number {
   return data.tasks.filter((task) => task.parentId === null && isTaskOpen(task)).length;
 }
 
-/** Open root tasks that are due today or overdue. */
+/** Open tasks (including dated subtasks) that are due today or overdue. */
 export function getTodayCount(tasks: Task[], today: string): number {
   return tasks.filter(
-    (task) =>
-      task.parentId === null &&
-      isTaskOpen(task) &&
-      task.dueDate !== null &&
-      task.dueDate <= today,
+    (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
   ).length;
 }
 
 export function getCompletedCount(tasks: Task[]): number {
   return tasks.filter((task) => task.parentId === null && isTaskDone(task)).length;
+}
+
+/** Open root tasks waiting in the backlog (no due date), in manual order. */
+export function getBacklogTasks(data: AppData): Task[] {
+  return data.tasks
+    .filter((task) => task.parentId === null && isTaskOpen(task) && task.dueDate === null)
+    .sort(sortByOrder);
 }
 
 function sortByOrder(a: Task, b: Task): number {
@@ -41,8 +44,10 @@ function sortByDueThenOrder(a: Task, b: Task): number {
 }
 
 /**
- * Returns the root-level tasks that belong to a view, already in display order.
- * Subtasks are rendered nested under their parents rather than as standalone rows here.
+ * Returns the tasks that belong to a view, already in display order.
+ * Inbox, tags, and completed keep subtasks nested under their parents. Dated views
+ * (Today, 3 days, Upcoming) also include dated subtasks as standalone entries in
+ * addition to rendering them under their parents.
  * Callers pass today's local date so date logic stays deterministic and testable.
  */
 export function getTasksForView(data: AppData, view: View, today: string): Task[] {
@@ -52,14 +57,14 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
     case 'inbox':
       return roots.filter(isTaskOpen).sort(sortByOrder);
     case 'today':
-      return roots
+      return data.tasks
         .filter(
           (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
         )
         .sort(sortByDueThenOrder);
     case 'week': {
       const nextDays = new Set(getNextDays(today, 3));
-      return roots
+      return data.tasks
         .filter(
           (task) =>
             isTaskOpen(task) && task.dueDate !== null && nextDays.has(task.dueDate),
@@ -67,7 +72,7 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
         .sort(sortByDueThenOrder);
     }
     case 'upcoming':
-      return roots
+      return data.tasks
         .filter((task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate > today)
         .sort(sortByDueThenOrder);
     case 'completed':
@@ -116,8 +121,7 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
     case 'week':
       return (
         isTaskOpen(task) &&
-        task.dueDate !== null &&
-        getNextDays(today, 3).includes(task.dueDate)
+        (task.dueDate === null || getNextDays(today, 3).includes(task.dueDate))
       );
     case 'upcoming':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate > today;
@@ -149,7 +153,7 @@ function cleanTags(rawTags: string[]): string[] {
  * Repairs persisted/imported task hierarchies:
  *  - drops duplicate task IDs, breaks parent cycles, removes missing parent links
  *  - promotes chains deeper than MAX_SUBTASK_DEPTH to root tasks
- *  - clears root-only fields (tags/due date) on subtasks
+ *  - clears root-only tags on subtasks
  *  - forces every descendant of a done task to done, with valid completion timestamps
  */
 export function sanitizeData(data: AppData): AppData {
@@ -228,7 +232,6 @@ export function sanitizeData(data: AppData): AppData {
       status,
       completedAt,
       tags: isSubtask ? [] : task.tags,
-      dueDate: isSubtask ? null : task.dueDate,
     });
   }
 

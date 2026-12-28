@@ -1,15 +1,17 @@
-import { GripVertical } from 'lucide-react';
+import { CalendarDays, GripVertical } from 'lucide-react';
 import { useCallback, useMemo, useState, type DragEvent } from 'react';
 import { cn } from '../lib/cn';
 import {
   formatDayNumber,
+  formatDueLabel,
   formatWeekdayDate,
   formatWeekdayShort,
   getNextDays,
 } from '../lib/dates';
 import { getOpenSubtasks } from '../lib/hierarchy';
-import { getTasksForView } from '../lib/selectors';
+import { getBacklogTasks, getTasksForView } from '../lib/selectors';
 import type { AppData, Task, TaskDropPosition } from '../types';
+import { SubtaskIcon } from './SubtaskIcon';
 import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
 
@@ -22,7 +24,7 @@ interface WeekBoardProps {
   onMoveTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
   onMoveTaskToDate: (
     taskId: string,
-    dueDate: string,
+    dueDate: string | null,
     targetId?: string | null,
     position?: TaskDropPosition,
   ) => void;
@@ -30,7 +32,7 @@ interface WeekBoardProps {
 
 type WeekDropTarget =
   | { kind: 'card'; taskId: string; position: 'before' | 'after' }
-  | { kind: 'column'; date: string }
+  | { kind: 'column'; date: string | null }
   | null;
 
 const MAX_VISIBLE_TAGS = 3;
@@ -38,12 +40,26 @@ const MAX_VISIBLE_TAGS = 3;
 interface WeekSubtaskItemProps {
   task: Task;
   allTasks: Task[];
+  today: string;
   onOpen: (task: Task) => void;
   onToggle: (task: Task, reverse?: boolean) => void;
 }
 
-function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemProps) {
+function WeekSubtaskItem({
+  task,
+  allTasks,
+  today,
+  onOpen,
+  onToggle,
+}: WeekSubtaskItemProps) {
   const children = getOpenSubtasks(allTasks, task.id);
+  const dueDate = task.dueDate;
+  const dateTone =
+    dueDate !== null && dueDate < today
+      ? 'text-danger'
+      : dueDate === today
+        ? 'text-today'
+        : 'text-upcoming';
 
   return (
     <li data-testid="subtask-row" data-task-id={task.id} data-status={task.status}>
@@ -56,21 +72,38 @@ function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemPr
           testId="subtask-status"
           className="mt-px"
         />
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpen(task);
-          }}
-          title={task.title}
-          className={cn(
-            'line-clamp-2 min-w-0 flex-1 text-left text-[11px] leading-[15px] font-normal break-words outline-none',
-            task.status === 'done' ? 'text-faint line-through' : 'text-muted hover:text-ink',
+        <SubtaskIcon size={10} className="mt-[3px]" />
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(task);
+            }}
+            title={task.title}
+            className={cn(
+              'line-clamp-2 block w-full text-left text-[11px] leading-[15px] font-normal break-words outline-none',
+              task.status === 'done' ? 'text-faint line-through' : 'text-muted hover:text-ink',
+            )}
+            data-testid="subtask-title"
+          >
+            {task.title}
+          </button>
+          {dueDate !== null && (
+            <span
+              className={cn(
+                'mt-0.5 inline-flex items-center gap-1 text-[10px] leading-4 font-medium',
+                task.status === 'done' ? 'text-faint' : dateTone,
+              )}
+              title={`Due ${formatDueLabel(dueDate, today)}`}
+              data-testid="subtask-due-date"
+              data-due-date={dueDate}
+            >
+              <CalendarDays size={10} aria-hidden="true" />
+              {formatDueLabel(dueDate, today)}
+            </span>
           )}
-          data-testid="subtask-title"
-        >
-          {task.title}
-        </button>
+        </div>
       </div>
       {children.length > 0 && (
         <ul
@@ -82,6 +115,7 @@ function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemPr
               key={child.id}
               task={child}
               allTasks={allTasks}
+              today={today}
               onOpen={onOpen}
               onToggle={onToggle}
             />
@@ -95,7 +129,8 @@ function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemPr
 interface WeekTaskCardProps {
   task: Task;
   allTasks: Task[];
-  columnDate: string;
+  today: string;
+  columnDate: string | null;
   draggedTaskId: string | null;
   activeDrop: 'before' | 'after' | null;
   onOpen: (task: Task) => void;
@@ -119,6 +154,7 @@ interface WeekTaskCardProps {
 function WeekTaskCard({
   task,
   allTasks,
+  today,
   columnDate,
   draggedTaskId,
   activeDrop,
@@ -180,7 +216,7 @@ function WeekTaskCard({
       draggable
       data-testid="week-task-card"
       data-task-id={task.id}
-      data-due-date={columnDate}
+      data-due-date={columnDate ?? undefined}
       data-status={task.status}
       data-completed="false"
       data-dragging={isDragging ? 'true' : undefined}
@@ -221,6 +257,7 @@ function WeekTaskCard({
           taskTitle={task.title}
           onToggle={(reverse) => onToggle(task, reverse)}
         />
+        {task.parentId !== null && <SubtaskIcon size={11} className="mt-[2px]" />}
         <button
           type="button"
           onClick={(event) => {
@@ -243,7 +280,7 @@ function WeekTaskCard({
         draggable
         tabIndex={-1}
         aria-label={`Drag to move "${task.title}"`}
-        title="Drag to move to another day"
+        title="Drag to move between days or backlog"
         data-testid="drag-handle"
         data-task-id={task.id}
         onDragStart={handleDragStart}
@@ -286,6 +323,7 @@ function WeekTaskCard({
               key={subtask.id}
               task={subtask}
               allTasks={allTasks}
+              today={today}
               onOpen={onOpen}
               onToggle={onToggle}
             />
@@ -310,6 +348,7 @@ export function WeekBoard({
     () => getTasksForView(data, { kind: 'week' }, today),
     [data, today],
   );
+  const backlogTasks = useMemo(() => getBacklogTasks(data), [data]);
   const tasksByDate = useMemo(() => {
     const grouped = new Map<string, Task[]>(weekDates.map((date) => [date, []]));
     for (const task of weekTasks) {
@@ -364,19 +403,25 @@ export function WeekBoard({
       setDraggedTaskId(null);
       setDropTarget(null);
       const source = data.tasks.find((entry) => entry.id === draggedTaskId);
-      if (!source || source.parentId !== null) return;
+      if (!source || source.status === 'done') return;
       const columnDate = task.dueDate;
-      if (!columnDate) return;
-      if (source.dueDate === columnDate) {
+      if (source.parentId !== null) {
+        onMoveTaskToDate(draggedTaskId, columnDate, null, 'after');
+      } else if (source.dueDate === columnDate) {
         onMoveTask(draggedTaskId, task.id, position);
       } else {
-        onMoveTaskToDate(draggedTaskId, columnDate, task.id, position);
+        onMoveTaskToDate(
+          draggedTaskId,
+          columnDate,
+          task.parentId === null ? task.id : null,
+          position,
+        );
       }
     },
     [data.tasks, draggedTaskId, onMoveTask, onMoveTaskToDate],
   );
 
-  function handleColumnDragOver(event: DragEvent<HTMLElement>, date: string) {
+  function handleColumnDragOver(event: DragEvent<HTMLElement>, date: string | null) {
     if (!draggedTaskId) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
@@ -387,48 +432,70 @@ export function WeekBoard({
     );
   }
 
-  function handleColumnDragLeave(event: DragEvent<HTMLElement>, date: string) {
+  function handleColumnDragLeave(event: DragEvent<HTMLElement>, date: string | null) {
     if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
     setDropTarget((current) =>
       current?.kind === 'column' && current.date === date ? null : current,
     );
   }
 
-  function handleColumnDrop(event: DragEvent<HTMLElement>, date: string) {
+  function handleColumnDrop(event: DragEvent<HTMLElement>, date: string | null) {
     if (!draggedTaskId) return;
     event.preventDefault();
     const taskId = draggedTaskId;
     setDraggedTaskId(null);
     setDropTarget(null);
     const source = data.tasks.find((entry) => entry.id === taskId);
-    if (!source || source.parentId !== null) return;
+    if (!source || source.status === 'done') return;
     onMoveTaskToDate(taskId, date, null, 'after');
   }
 
+  const columns = [
+    {
+      key: 'backlog',
+      kind: 'backlog' as const,
+      date: null as string | null,
+      tasks: backlogTasks,
+      isToday: false,
+    },
+    ...weekDates.map((date) => ({
+      key: date,
+      kind: 'day' as const,
+      date: date as string | null,
+      tasks: tasksByDate.get(date) ?? [],
+      isToday: date === today,
+    })),
+  ];
+
   return (
     <div
-      className="snap-x snap-mandatory overflow-x-auto overscroll-x-contain pb-2 md:overflow-visible"
+      className="week-board-scroll snap-x snap-mandatory overflow-x-auto overscroll-x-contain pb-2"
       data-testid="week-view"
     >
-      <div className="flex snap-x snap-mandatory gap-2 sm:grid sm:grid-cols-3">
-        {weekDates.map((date) => {
-          const columnTasks = tasksByDate.get(date) ?? [];
-          const isToday = date === today;
+      <div className="week-board-track">
+        {columns.map((column) => {
+          const isToday = column.isToday;
           const isColumnDrop =
-            dropTarget?.kind === 'column' && dropTarget.date === date;
+            dropTarget?.kind === 'column' && dropTarget.date === column.date;
+          const columnLabel =
+            column.kind === 'backlog'
+              ? 'Backlog tasks'
+              : formatWeekdayDate(column.date as string);
 
           return (
             <section
-              key={date}
-              aria-label={formatWeekdayDate(date)}
-              data-testid="week-day-column"
-              data-date={date}
+              key={column.key}
+              aria-label={columnLabel}
+              data-testid={
+                column.kind === 'backlog' ? 'week-backlog-column' : 'week-day-column'
+              }
+              data-date={column.date ?? undefined}
               data-today={isToday ? 'true' : undefined}
-              onDragOver={(event) => handleColumnDragOver(event, date)}
-              onDragLeave={(event) => handleColumnDragLeave(event, date)}
-              onDrop={(event) => handleColumnDrop(event, date)}
+              onDragOver={(event) => handleColumnDragOver(event, column.date)}
+              onDragLeave={(event) => handleColumnDragLeave(event, column.date)}
+              onDrop={(event) => handleColumnDrop(event, column.date)}
               className={cn(
-                'flex min-h-[440px] w-full min-w-full shrink-0 snap-start snap-always flex-col rounded-xl border p-1 transition-colors sm:w-auto sm:min-w-0 sm:shrink',
+                'week-board-column flex min-h-[440px] flex-col rounded-xl border p-1 transition-colors',
                 isToday
                   ? 'border-accent/25 bg-accent-softer/70'
                   : 'border-line bg-sidebar/70',
@@ -436,38 +503,51 @@ export function WeekBoard({
               )}
             >
               <header className="mb-2 flex items-center justify-between gap-1 px-0.5 pt-0.5">
-                <h2
-                  className={cn(
-                    'flex min-w-0 items-center gap-1 text-[12px] font-semibold',
-                    isToday ? 'text-accent' : 'text-muted',
-                  )}
-                >
-                  <span className="sr-only">{formatWeekdayDate(date)}</span>
-                  <span
-                    aria-hidden="true"
-                    className="text-[10.5px] font-semibold tracking-[0.04em] uppercase"
-                  >
-                    {formatWeekdayShort(date)}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1 text-[12px] font-semibold tabular-nums',
-                      isToday ? 'bg-accent text-white' : 'text-ink',
+                {column.kind === 'backlog' ? (
+                  <>
+                    <h2 className="min-w-0 truncate text-[12px] font-semibold text-muted">
+                      Backlog tasks
+                    </h2>
+                    <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-faint">
+                      {column.tasks.length}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <h2
+                      className={cn(
+                        'flex min-w-0 items-center gap-1 text-[12px] font-semibold',
+                        isToday ? 'text-accent' : 'text-muted',
+                      )}
+                    >
+                      <span className="sr-only">{columnLabel}</span>
+                      <span
+                        aria-hidden="true"
+                        className="text-[10.5px] font-semibold tracking-[0.04em] uppercase"
+                      >
+                        {formatWeekdayShort(column.date as string)}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1 text-[12px] font-semibold tabular-nums',
+                          isToday ? 'bg-accent text-white' : 'text-ink',
+                        )}
+                      >
+                        {formatDayNumber(column.date as string)}
+                      </span>
+                    </h2>
+                    {isToday && (
+                      <span className="shrink-0 text-[9.5px] font-semibold tracking-[0.04em] text-accent uppercase">
+                        Today
+                      </span>
                     )}
-                  >
-                    {formatDayNumber(date)}
-                  </span>
-                </h2>
-                {isToday && (
-                  <span className="shrink-0 text-[9.5px] font-semibold tracking-[0.04em] text-accent uppercase">
-                    Today
-                  </span>
+                  </>
                 )}
               </header>
 
               <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-                {columnTasks.map((task) => {
+                {column.tasks.map((task) => {
                   const activeDrop =
                     dropTarget?.kind === 'card' && dropTarget.taskId === task.id
                       ? dropTarget.position
@@ -477,7 +557,8 @@ export function WeekBoard({
                       key={task.id}
                       task={task}
                       allTasks={data.tasks}
-                      columnDate={date}
+                      today={today}
+                      columnDate={column.date}
                       draggedTaskId={draggedTaskId}
                       activeDrop={activeDrop}
                       onOpen={onOpenTask}
@@ -491,7 +572,7 @@ export function WeekBoard({
                     />
                   );
                 })}
-                {columnTasks.length === 0 && draggedTaskId && (
+                {column.tasks.length === 0 && draggedTaskId && (
                   <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-line-strong px-1 text-center text-[10.5px] leading-4 text-faint">
                     Drop here
                   </div>
