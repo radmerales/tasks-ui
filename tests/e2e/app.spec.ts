@@ -134,6 +134,47 @@ test.describe('Tasks UI', () => {
     await expect(page).toHaveURL(/#\/tag\/work$/);
   });
 
+  test('quick add spaces do not create extra visual gaps while typing or backspacing', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    const input = page.getByLabel('Task title');
+    const editor = page.getByTestId('quick-add-editor');
+
+    await input.pressSequentially('Buy milk');
+    const committed = editor.locator(':scope > span').first();
+    expect(await committed.textContent()).toBe('Buy ');
+
+    const committedBox = await committed.boundingBox();
+    const inputBox = await input.boundingBox();
+    expect(committedBox).not.toBeNull();
+    expect(inputBox).not.toBeNull();
+    if (committedBox && inputBox) {
+      // Only the real space character separates committed text from the pending word.
+      const visualGap = inputBox.x - (committedBox.x + committedBox.width);
+      expect(visualGap).toBeLessThanOrEqual(0.5);
+    }
+
+    // Backspacing away the committed space removes the gap and joins the words.
+    for (let index = 0; index < 5; index += 1) {
+      await page.keyboard.press('Backspace');
+    }
+    expect(await committed.textContent()).toBe('Buy');
+    const trimmedBox = await committed.boundingBox();
+    const trimmedInputBox = await input.boundingBox();
+    expect(trimmedBox).not.toBeNull();
+    expect(trimmedInputBox).not.toBeNull();
+    if (trimmedBox && trimmedInputBox) {
+      const visualGap = trimmedInputBox.x - (trimmedBox.x + trimmedBox.width);
+      expect(visualGap).toBeLessThanOrEqual(0.5);
+    }
+
+    await input.pressSequentially('tea');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('task-row').filter({ hasText: 'Buytea' })).toBeVisible();
+  });
+
   test('quick add validates empty titles and supports removing extracted tags', async ({ page }) => {
     await openFresh(page);
     await page.keyboard.press('t');
@@ -350,6 +391,41 @@ test.describe('Tasks UI', () => {
       expect(Math.abs(dueCenter - titleCenter)).toBeLessThanOrEqual(1.5);
       expect(Math.abs(tagsCenter - titleCenter)).toBeLessThanOrEqual(1.5);
     }
+  });
+
+  test('task row date calendar keeps interaction without opening task details', async ({ page }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    const input = page.getByLabel('Task title');
+    await input.fill('Calendar interaction @today ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+
+    const row = page.getByTestId('task-row').filter({ hasText: 'Calendar interaction' });
+    const due = row.getByTestId('task-due-date');
+    const popover = page.locator('[data-radix-popper-content-wrapper]');
+    const dialog = page.getByRole('dialog', { name: 'Task details' });
+
+    await due.click();
+    await expect(popover).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+
+    // Calendar navigation stays in the calendar and never opens the task pop-up.
+    await popover.getByRole('button', { name: 'Next month' }).click();
+    await expect(popover).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+
+    // Choosing a date closes the calendar and still never opens the task pop-up.
+    await popover.locator('button[aria-pressed]').first().click();
+    await expect(popover).toBeHidden();
+    await expect(dialog).toHaveCount(0);
+
+    // Clicking outside the calendar closes it without focusing the task.
+    await due.click();
+    await expect(popover).toBeVisible();
+    await page.getByRole('heading', { level: 1, name: 'Inbox' }).click();
+    await expect(popover).toBeHidden();
+    await expect(dialog).toHaveCount(0);
   });
 
   test('clicking outside quick add closes and defocuses the add task panel', async ({ page }) => {
@@ -666,7 +742,22 @@ test.describe('Tasks UI', () => {
     await expect(titleInput).toHaveValue('Buy groceries');
     await titleInput.fill('Buy weekly groceries');
     await dialog.getByLabel('Description').fill('Milk, eggs, spinach, and coffee.');
-    await dialog.getByLabel('Due date', { exact: true }).fill('2027-06-15');
+
+    // Task details uses the same calendar popover as the quick date select.
+    const dueTrigger = dialog.getByLabel('Due date', { exact: true });
+    await dueTrigger.click();
+    let datePopover = page.locator('[data-radix-popper-content-wrapper]');
+    await expect(datePopover).toBeVisible();
+    await expect(datePopover.getByRole('button', { name: 'Today', exact: true })).toBeVisible();
+    await expect(datePopover.getByRole('button', { name: 'Tomorrow', exact: true })).toBeVisible();
+    await expect(datePopover.getByRole('button', { name: 'Next week', exact: true })).toBeVisible();
+    await expect(datePopover.getByRole('button', { name: 'Previous month' })).toBeVisible();
+    await expect(datePopover.getByRole('button', { name: 'Next month' })).toBeVisible();
+    await datePopover.getByLabel('Pick a date').fill('2027-06-15');
+    await page.keyboard.press('Escape');
+    await expect(datePopover).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(dueTrigger).toContainText('Jun 15, 2027');
 
     // Invalid tag errors block saving without closing the pop-up.
     await dialog.getByLabel('Tags').fill('work');
@@ -700,11 +791,16 @@ test.describe('Tasks UI', () => {
     }
 
     await clearDue.click();
-    await expect(dueInput).toHaveValue('');
+    await expect(dueInput).toContainText('Set a due date');
     await expect(clearDue).toHaveCount(0);
     await expect(dueInput).toBeFocused();
 
-    await dueInput.fill('2027-06-15');
+    await dueInput.click();
+    datePopover = page.locator('[data-radix-popper-content-wrapper]');
+    await datePopover.getByLabel('Pick a date').fill('2027-06-15');
+    await page.keyboard.press('Escape');
+    await expect(datePopover).toBeHidden();
+    await expect(dueInput).toContainText('Jun 15, 2027');
     await expect(clearDue).toBeVisible();
     await expect(dialog.getByRole('link', { name: /calendar/i })).toHaveCount(0);
 
@@ -715,6 +811,37 @@ test.describe('Tasks UI', () => {
     await expect(row).toContainText('#errands');
     await expect(row).toContainText('#home');
     await expect(row).toContainText('Jun 15, 2027');
+  });
+
+  test('task details due date uses the quick select calendar popover', async ({ page }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    await page.getByLabel('Task title').fill('Plan calendar picker');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Plan calendar picker', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Task details' });
+    const dueTrigger = dialog.getByLabel('Due date', { exact: true });
+    await expect(dueTrigger).toContainText('Set a due date');
+
+    await dueTrigger.click();
+    const popover = page.locator('[data-radix-popper-content-wrapper]');
+    await expect(popover).toBeVisible();
+    await expect(popover.getByRole('button', { name: 'Next month' })).toBeVisible();
+    await popover.getByRole('button', { name: 'Next month' }).click();
+    await expect(popover).toBeVisible();
+    await expect(dialog).toBeVisible();
+
+    await popover.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+    await expect(popover).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(dueTrigger).toContainText('Tomorrow');
+
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog).toHaveCount(0);
+    const row = page.getByTestId('task-row').filter({ hasText: 'Plan calendar picker' });
+    await expect(row.getByTestId('task-due-date')).toHaveText('Tomorrow');
   });
 
   test('tags nest with / and nested tags in the sidebar can be collapsed', async ({ page }) => {

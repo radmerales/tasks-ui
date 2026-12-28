@@ -19,6 +19,7 @@ import { cn } from '../lib/cn';
 import { LIMITS } from '../lib/constants';
 import { addDays, formatDueLabel, formatWeekdayDate } from '../lib/dates';
 import {
+  appendText,
   collectTagSuggestions,
   consumePlainTextValue,
   consumeQuickAddValue,
@@ -181,11 +182,14 @@ export function QuickAdd({
   }
 
   function selectTag(tag: string) {
-    setSegments((current) =>
-      current.some((segment) => segment.kind === 'tag' && segment.tag === tag)
+    setSegments((current) => {
+      const next: QuickAddSegment[] = current.some(
+        (segment) => segment.kind === 'tag' && segment.tag === tag,
+      )
         ? current
-        : [...current, { kind: 'tag', tag }],
-    );
+        : [...current, { kind: 'tag', tag }];
+      return appendText(next, ' ');
+    });
     setInput('');
     setActiveIndex(0);
     setSuggestionsDismissed(false);
@@ -473,7 +477,7 @@ export function QuickAdd({
             {subtaskParent ? 'Subtask title' : 'Task title'}
           </label>
           <div
-            className="flex min-h-[28px] min-w-0 flex-1 cursor-text flex-wrap items-center gap-x-1 gap-y-1.5 py-0.5"
+            className="flex min-h-[28px] min-w-0 flex-1 cursor-text flex-wrap items-center gap-y-1.5 py-0.5"
             onClick={focusInput}
             data-testid="quick-add-editor"
           >

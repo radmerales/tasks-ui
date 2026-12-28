@@ -625,6 +625,7 @@ export default function App() {
           task={detailTask}
           tasks={data.tasks}
           initialFocus={detailFocus}
+          today={today}
           onClose={() => setDetailTaskId(null)}
           onOpenTask={handleOpenTask}
           onToggleTask={handleToggleTask}

@@ -1,12 +1,15 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { ChevronRight, ListTree, Plus, Tag as TagIcon, Trash2, X } from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
+import { CalendarDays, ChevronRight, ListTree, Plus, Tag as TagIcon, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { cn } from '../lib/cn';
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
-import { isValidDateString, openNativeDatePicker } from '../lib/dates';
+import { formatDueLabel, isValidDateString } from '../lib/dates';
 import { getDirectChildren, getTaskDepth } from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
 import { parseTagInput } from '../lib/tags';
 import type { Task } from '../types';
+import { DatePickerContent } from './DatePickerContent';
 import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
 
@@ -16,6 +19,8 @@ interface TaskDetailProps {
   tasks: Task[];
   /** Which field receives focus when the pop-up opens. */
   initialFocus?: 'title' | 'subtask';
+  /** Today's local date, used by the due date calendar. */
+  today: string;
   onClose: () => void;
   /** Switches the pop-up to another task (used when opening a subtask from its parent). */
   onOpenTask: (task: Task) => void;
@@ -28,6 +33,7 @@ export function TaskDetail({
   task,
   tasks,
   initialFocus = 'title',
+  today,
   onClose,
   onOpenTask,
   onToggleTask,
@@ -51,7 +57,7 @@ export function TaskDetail({
   const [tagError, setTagError] = useState<string | null>(null);
   const [subtaskError, setSubtaskError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
-  const dueInputRef = useRef<HTMLInputElement>(null);
+  const dueTriggerRef = useRef<HTMLButtonElement>(null);
   const newSubtaskRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -289,21 +295,39 @@ export function TaskDetail({
                     Due date
                   </label>
                   <div className="relative">
-                    <input
-                      ref={dueInputRef}
-                      id="detail-due"
-                      type="date"
-                      value={dueDate}
-                      onChange={(event) => setDueDate(event.target.value)}
-                      onClick={(event) => openNativeDatePicker(event.currentTarget)}
-                      className="text-field date-field w-full pr-10"
-                    />
+                    <Popover.Root>
+                      <Popover.Trigger asChild>
+                        <button
+                          ref={dueTriggerRef}
+                          id="detail-due"
+                          type="button"
+                          className={cn(
+                            'text-field date-field flex w-full items-center gap-2 pr-10 text-left',
+                            !dueDate && 'text-faint',
+                          )}
+                        >
+                          <CalendarDays
+                            size={15}
+                            className="shrink-0 text-faint"
+                            aria-hidden="true"
+                          />
+                          <span className={cn('min-w-0 truncate', dueDate && 'text-ink')}>
+                            {dueDate ? formatDueLabel(dueDate, today) : 'Set a due date'}
+                          </span>
+                        </button>
+                      </Popover.Trigger>
+                      <DatePickerContent
+                        value={dueDate || null}
+                        today={today}
+                        onChange={(next) => setDueDate(next ?? '')}
+                      />
+                    </Popover.Root>
                     {dueDate && (
                       <button
                         type="button"
                         onClick={() => {
                           setDueDate('');
-                          dueInputRef.current?.focus();
+                          dueTriggerRef.current?.focus();
                         }}
                         className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
                         aria-label="Clear due date"

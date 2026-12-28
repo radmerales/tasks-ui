@@ -56,6 +56,11 @@ export function DatePickerContent({
         sideOffset={6}
         align="start"
         collisionPadding={12}
+        onClick={(event) => {
+          // The popover is portaled but still bubbles through the React tree.
+          // Keep calendar interaction from activating the parent task row.
+          event.stopPropagation();
+        }}
       >
         <div className="mb-2 grid grid-cols-3 gap-1.5">
           {(
