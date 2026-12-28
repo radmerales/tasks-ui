@@ -1254,6 +1254,29 @@ test.describe('Tasks UI', () => {
     // Drag a root task onto another root task -> becomes its subtask and Undo restores it.
     const rootDragHandle = () =>
       moveRow().getByTestId('task-row-main').getByTestId('drag-handle');
+    const rootHandleBox = await rootDragHandle().boundingBox();
+    const rootStatusBox = await moveRow().getByTestId('task-status').boundingBox();
+    expect(rootHandleBox).not.toBeNull();
+    expect(rootStatusBox).not.toBeNull();
+    if (rootHandleBox && rootStatusBox) {
+      const handleCenter = rootHandleBox.y + rootHandleBox.height / 2;
+      const statusCenter = rootStatusBox.y + rootStatusBox.height / 2;
+      expect(Math.abs(handleCenter - statusCenter)).toBeLessThanOrEqual(1);
+    }
+    const childHandleBox = await titleRow(targetRow(), 'Target child')
+      .getByTestId('subtask-row-main')
+      .getByTestId('drag-handle')
+      .boundingBox();
+    const childStatusBox = await titleRow(targetRow(), 'Target child')
+      .getByTestId('subtask-status')
+      .boundingBox();
+    expect(childHandleBox).not.toBeNull();
+    expect(childStatusBox).not.toBeNull();
+    if (childHandleBox && childStatusBox) {
+      const handleCenter = childHandleBox.y + childHandleBox.height / 2;
+      const statusCenter = childStatusBox.y + childStatusBox.height / 2;
+      expect(Math.abs(handleCenter - statusCenter)).toBeLessThanOrEqual(1);
+    }
     await moveRow().hover();
     await rootDragHandle().dragTo(targetMain());
     await expect(page.getByTestId('task-row')).toHaveCount(1);

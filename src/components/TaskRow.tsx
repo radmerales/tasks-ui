@@ -105,7 +105,8 @@ function DragHandle({
       onDragEnd={onDragEnd}
       onClick={(event) => event.stopPropagation()}
       className={cn(
-        'absolute top-0.5 -left-5 hidden h-6 w-5 cursor-grab items-center justify-center rounded border-0 bg-transparent p-0 text-faint opacity-0 transition-opacity hover:bg-hover hover:text-muted focus-visible:opacity-100 active:cursor-grabbing md:inline-flex',
+        'absolute -left-5 hidden w-5 cursor-grab items-center justify-center rounded border-0 bg-transparent p-0 text-faint opacity-0 transition-opacity hover:bg-hover hover:text-muted focus-visible:opacity-100 active:cursor-grabbing md:inline-flex',
+        small ? 'top-[1px] h-[17px]' : 'top-0.5 h-[19px]',
         hoverClass,
       )}
     >
