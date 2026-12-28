@@ -101,6 +101,7 @@ export default function App() {
   const [deleteTaskTarget, setDeleteTaskTarget] = useState<Task | null>(null);
   const [pendingImport, setPendingImport] = useState<AppData | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pendingAddedTaskId = useRef<string | null>(null);
 
   // Keep state in sync with the URL hash (back/forward buttons, direct links).
   useEffect(() => {
@@ -178,12 +179,35 @@ export default function App() {
 
   const handleQuickAddCreated = useCallback(
     (task: Task) => {
+      pendingAddedTaskId.current = task.id;
       if (!taskMatchesView(task, view, today)) {
         toast({ message: "Task added. It isn't visible in this view." });
       }
     },
     [toast, today, view],
   );
+
+  // Give a newly created task row a short, subtle entrance animation.
+  useEffect(() => {
+    const taskId = pendingAddedTaskId.current;
+    if (!taskId) return;
+    pendingAddedTaskId.current = null;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const frame = requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-task-id="${CSS.escape(taskId)}"]`,
+      );
+      row?.animate(
+        [
+          { opacity: 0.65, transform: 'translateY(-3px)' },
+          { opacity: 1, transform: 'translateY(0)' },
+        ],
+        { duration: 160, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [data.tasks]);
 
   const handleOpenTask = useCallback((task: Task) => {
     setDetailFocus('title');

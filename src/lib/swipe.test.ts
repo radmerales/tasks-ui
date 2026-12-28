@@ -23,6 +23,15 @@ describe('resolveSwipe', () => {
     expect(resolveSwipe(0, -SWIPE_DOWN_THRESHOLD - 30)).toBeNull();
     expect(resolveSwipe(SWIPE_DOWN_THRESHOLD, SWIPE_DOWN_THRESHOLD)).toBeNull();
   });
+
+  it('recognizes fast flicks with a lower travel threshold', () => {
+    expect(resolveSwipe(-36, 0, 50)).toBe('left');
+    expect(resolveSwipe(44, 0, 50)).toBe('right');
+    expect(resolveSwipe(0, 44, 50)).toBe('down');
+    expect(resolveSwipe(-35, 0, 50)).toBeNull();
+    expect(resolveSwipe(0, 43, 50)).toBeNull();
+    expect(resolveSwipe(-40, 0, 300)).toBeNull();
+  });
 });
 
 describe('cyclePrimaryView', () => {

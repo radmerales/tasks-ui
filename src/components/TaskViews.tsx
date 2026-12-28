@@ -136,7 +136,7 @@ export function AddTaskTrigger({ onClick }: AddTaskTriggerProps) {
     <button
       type="button"
       onClick={onClick}
-      className="group -mx-2 mb-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-lg px-2 py-2.5 text-left text-[13.5px] font-medium text-muted transition-colors hover:bg-hover/70 hover:text-accent"
+      className="group -mx-2 mb-2 flex w-[calc(100%+16px)] animate-quick-add-in items-center gap-3 rounded-lg px-2 py-2.5 text-left text-[13.5px] font-medium text-muted transition-colors hover:bg-hover/70 hover:text-accent"
       data-testid="add-task-trigger"
     >
       <span

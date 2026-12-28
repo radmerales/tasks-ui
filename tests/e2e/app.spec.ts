@@ -1956,5 +1956,18 @@ test.describe('Tasks UI', () => {
       await swipeOnPage(page, -110, 0);
       await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
     });
+
+    test('rapid consecutive swipes stay responsive', async ({ page }) => {
+      await openFresh(page);
+
+      // Start the second swipe before the first transition has settled.
+      await swipeOnPage(page, -110, 0);
+      await swipeOnPage(page, -110, 0);
+      await expect(page.getByRole('heading', { level: 1, name: '3 days' })).toBeVisible();
+
+      await swipeOnPage(page, 110, 0);
+      await swipeOnPage(page, 110, 0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+    });
   });
 });
