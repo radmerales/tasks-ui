@@ -431,7 +431,7 @@ export function TaskRow({
               onOpen(task);
             }}
             className={cn(
-              'min-w-0 flex-1 truncate text-left text-[14px] leading-[22px] font-normal outline-none',
+              'min-w-0 truncate text-left text-[14px] leading-[22px] font-normal outline-none',
               isDone ? 'text-faint line-through' : 'text-ink',
             )}
             data-testid="task-title"
