@@ -17,6 +17,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
     keys: ['Ctrl/⌘', 'Enter'],
     label: 'While adding subtasks inline: add another subtask to the main task',
   },
+  { keys: ['Ctrl/⌘', 'Click'], label: 'Click a task status circle to step backward (Done → Doing → To do)' },
   { keys: ['Enter'], label: 'Add the task or subtask, or run the highlighted command' },
   { keys: ['Enter'], label: 'In a popup: confirm the primary action (save, delete, replace)' },
   { keys: ['Shift', 'Enter'], label: 'In a description field: insert a new line' },

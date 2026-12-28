@@ -169,7 +169,7 @@ interface TaskRowsProps extends TaskDragProps {
   today: string;
   onOpenTask: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
-  onToggleTask: (task: Task) => void;
+  onToggleTask: (task: Task, reverse?: boolean) => void;
   onRequestDeleteTask: (task: Task) => void;
   onQuickDeleteTask: (task: Task) => void;
   onTagClick: (tag: string) => void;
@@ -226,7 +226,7 @@ interface TaskViewContentProps {
   today: string;
   onOpenTask: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
-  onToggleTask: (task: Task) => void;
+  onToggleTask: (task: Task, reverse?: boolean) => void;
   onRequestDeleteTask: (task: Task) => void;
   onQuickDeleteTask: (task: Task) => void;
   onTagClick: (tag: string) => void;

@@ -20,7 +20,7 @@ interface TaskDetailProps {
   /** Switches the pop-up to another task (used when opening a subtask from its parent). */
   onOpenTask: (task: Task) => void;
   /** Cycles a child task's status from the subtask list. */
-  onToggleTask: (task: Task) => void;
+  onToggleTask: (task: Task, reverse?: boolean) => void;
   onRequestDelete: (task: Task) => void;
 }
 
@@ -387,7 +387,7 @@ export function TaskDetail({
                             small
                             status={child.status}
                             taskTitle={child.title}
-                            onToggle={() => onToggleTask(child)}
+                            onToggle={(reverse) => onToggleTask(child, reverse)}
                             disabled={isDone}
                             testId="detail-subtask-status"
                           />

@@ -606,6 +606,39 @@ test.describe('Tasks UI', () => {
     await expect(todoRow.getByTestId('task-status').getByTestId('status-doing-fill')).toHaveCount(0);
   });
 
+  test('ctrl-clicking the status control steps backward through states', async ({ page }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    await page.getByLabel('Task title').fill('Reverse status');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+
+    const row = page.getByTestId('task-row').filter({ hasText: 'Reverse status' });
+    const status = row.getByTestId('task-status');
+    await expect(status).toHaveAttribute('data-status', 'todo');
+
+    // todo -> doing -> todo using Ctrl-click to go backward.
+    await status.click();
+    await expect(status).toHaveAttribute('data-status', 'doing');
+    await status.click({ modifiers: ['Control'] });
+    await expect(status).toHaveAttribute('data-status', 'todo');
+
+    // todo -> done via Ctrl-click, then done -> doing -> todo via Ctrl-click.
+    await status.click({ modifiers: ['Control'] });
+    await expect(page.getByTestId('task-row')).toHaveCount(0);
+    await page.getByTestId('nav-completed').click();
+    const doneRow = page.getByTestId('task-row').filter({ hasText: 'Reverse status' });
+    await expect(doneRow.getByTestId('task-status')).toHaveAttribute('data-status', 'done');
+    await doneRow.getByTestId('task-status').click({ modifiers: ['Control'] });
+    await expect(page.getByTestId('task-row')).toHaveCount(0);
+
+    await page.getByTestId('nav-inbox').click();
+    const reopenedRow = page.getByTestId('task-row').filter({ hasText: 'Reverse status' });
+    await expect(reopenedRow.getByTestId('task-status')).toHaveAttribute('data-status', 'doing');
+    await reopenedRow.getByTestId('task-status').click({ modifiers: ['Control'] });
+    await expect(reopenedRow.getByTestId('task-status')).toHaveAttribute('data-status', 'todo');
+  });
+
   test('task details edit fields and validate tags without calendar integration', async ({
     page,
   }) => {

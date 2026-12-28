@@ -44,7 +44,7 @@ interface TaskRowProps extends DragProps {
   today: string;
   onOpen: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
-  onToggle: (task: Task) => void;
+  onToggle: (task: Task, reverse?: boolean) => void;
   onRequestDelete: (task: Task) => void;
   onQuickDelete: (task: Task) => void;
   onTagClick: (tag: string) => void;
@@ -54,7 +54,7 @@ interface SubtaskItemProps extends DragProps {
   task: Task;
   allTasks: Task[];
   onOpen: (task: Task) => void;
-  onToggle: (task: Task) => void;
+  onToggle: (task: Task, reverse?: boolean) => void;
   onQuickDelete: (task: Task) => void;
 }
 
@@ -218,7 +218,7 @@ function SubtaskItem({
           small
           status={task.status}
           taskTitle={task.title}
-          onToggle={() => onToggle(task)}
+          onToggle={(reverse) => onToggle(task, reverse)}
           testId="subtask-status"
         />
         <div
@@ -398,7 +398,7 @@ export function TaskRow({
         <TaskStatusButton
           status={task.status}
           taskTitle={task.title}
-          onToggle={() => onToggle(task)}
+          onToggle={(reverse) => onToggle(task, reverse)}
           testId="task-status"
         />
 

@@ -30,6 +30,18 @@ export function nextTaskStatus(status: TaskStatus): TaskStatus {
   }
 }
 
+/** The status a task moves to when its status circle is Ctrl/⌘-clicked. */
+export function previousTaskStatus(status: TaskStatus): TaskStatus {
+  switch (status) {
+    case 'todo':
+      return 'done';
+    case 'doing':
+      return 'todo';
+    case 'done':
+      return 'doing';
+  }
+}
+
 export function statusLabel(status: TaskStatus): string {
   return STATUS_LABELS[status];
 }
@@ -37,6 +49,11 @@ export function statusLabel(status: TaskStatus): string {
 /** Action phrase used in accessible labels: Mark "X" as {this}. */
 export function statusActionLabel(status: TaskStatus): string {
   return STATUS_ACTION_LABELS[status];
+}
+
+/** Reverse action phrase shown in the status circle tooltip. */
+export function statusPreviousActionLabel(status: TaskStatus): string {
+  return statusLabel(previousTaskStatus(status)).toLowerCase();
 }
 
 export function statusMenuLabel(status: TaskStatus): string {
