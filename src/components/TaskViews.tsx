@@ -14,7 +14,12 @@ import {
   formatUpcomingHeading,
   formatWeekdayDate,
 } from '../lib/dates';
-import { getTasksForView, groupTasksByDate, splitTodayTasks } from '../lib/selectors';
+import {
+  getBacklogTasks,
+  getTasksForView,
+  groupTasksByDate,
+  splitTodayTasks,
+} from '../lib/selectors';
 import type { AppData, Task, TaskDropPosition, View } from '../types';
 import { EmptyState } from './EmptyState';
 import { Kbd } from './Kbd';
@@ -61,15 +66,21 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
         icon: <CalendarDays size={17} aria-hidden="true" />,
       };
     }
-    case 'week':
+    case 'week': {
+      const backlogCount = getBacklogTasks(data).length;
+      const scheduleLabel =
+        tasks.length === 0
+          ? 'Nothing in the next 3 days'
+          : `${countLabel} in the next 3 days`;
       return {
-        title: 'Week',
+        title: '3 days',
         subtitle:
-          tasks.length === 0
-            ? 'Nothing scheduled in the next 3 days'
-            : `${countLabel} in the next 3 days`,
+          backlogCount > 0
+            ? `${scheduleLabel} · ${pluralize(backlogCount, 'backlog task')}`
+            : scheduleLabel,
         icon: <Columns3 size={17} aria-hidden="true" />,
       };
+    }
     case 'upcoming':
       return {
         title: 'Upcoming',
@@ -245,7 +256,7 @@ interface TaskViewContentProps {
   onMoveTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
   onMoveTaskToDate: (
     taskId: string,
-    dueDate: string,
+    dueDate: string | null,
     targetId?: string | null,
     position?: TaskDropPosition,
   ) => void;

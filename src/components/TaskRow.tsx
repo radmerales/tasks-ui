@@ -53,6 +53,7 @@ interface TaskRowProps extends DragProps {
 interface SubtaskItemProps extends DragProps {
   task: Task;
   allTasks: Task[];
+  today: string;
   onOpen: (task: Task) => void;
   onToggle: (task: Task, reverse?: boolean) => void;
   onQuickDelete: (task: Task) => void;
@@ -122,6 +123,7 @@ function DragHandle({
 function SubtaskItem({
   task,
   allTasks,
+  today,
   onOpen,
   onToggle,
   onQuickDelete,
@@ -133,8 +135,13 @@ function SubtaskItem({
   onDragCancel,
   onDropTask,
 }: SubtaskItemProps) {
+  const { updateTask } = useTasks();
   const children = getOpenSubtasks(allTasks, task.id);
   const hasDescription = task.description.trim().length > 0;
+  const isDone = task.status === 'done';
+  const overdue = !isDone && task.dueDate !== null && task.dueDate < today;
+  const dueToday = !isDone && task.dueDate === today;
+  const upcoming = !isDone && task.dueDate !== null && task.dueDate > today;
   const activeDrop = dropTarget?.taskId === task.id ? dropTarget.position : null;
   const isDragging = draggedTaskId === task.id;
 
@@ -228,13 +235,48 @@ function SubtaskItem({
             onOpen(task);
           }}
         >
+          {task.dueDate !== null && (
+            <Popover.Root>
+              <Popover.Trigger asChild>
+                <button
+                  type="button"
+                  onClick={(event) => event.stopPropagation()}
+                  className={cn(
+                    'inline-flex shrink-0 items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-[11px] leading-4 font-medium transition-colors hover:text-ink',
+                    isDone
+                      ? 'text-faint'
+                      : overdue
+                        ? 'text-danger'
+                        : dueToday
+                          ? 'text-today'
+                          : upcoming
+                            ? 'text-upcoming'
+                            : 'text-muted',
+                  )}
+                  aria-label={`Due ${formatDueLabel(task.dueDate, today)}. Change due date`}
+                  data-testid="subtask-due-date"
+                >
+                  <CalendarDays size={11} aria-hidden="true" />
+                  {formatDueLabel(task.dueDate, today)}
+                </button>
+              </Popover.Trigger>
+              <DatePickerContent
+                value={task.dueDate}
+                today={today}
+                onChange={(dueDate) => updateTask(task.id, { dueDate })}
+              />
+            </Popover.Root>
+          )}
           <button
             type="button"
             onClick={(event) => {
               event.stopPropagation();
               onOpen(task);
             }}
-            className="min-w-0 flex-1 truncate text-left text-[13px] leading-[19px] font-normal text-ink outline-none"
+            className={cn(
+              'min-w-0 flex-1 truncate text-left text-[13px] leading-[19px] font-normal outline-none',
+              isDone ? 'text-faint line-through' : 'text-ink',
+            )}
             data-testid="subtask-title"
           >
             {task.title}
@@ -272,6 +314,7 @@ function SubtaskItem({
               key={child.id}
               task={child}
               allTasks={allTasks}
+              today={today}
               onOpen={onOpen}
               onToggle={onToggle}
               onQuickDelete={onQuickDelete}
@@ -567,6 +610,7 @@ export function TaskRow({
               key={subtask.id}
               task={subtask}
               allTasks={allTasks}
+              today={today}
               onOpen={onOpen}
               onToggle={onToggle}
               onQuickDelete={onQuickDelete}

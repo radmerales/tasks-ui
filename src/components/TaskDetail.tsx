@@ -149,17 +149,12 @@ export function TaskDetail({
       return;
     }
 
-    const updated = updateTask(
-      task.id,
-      isSubtask
-        ? { title: cleanTitle, description }
-        : {
-            title: cleanTitle,
-            description,
-            tags: tagResult.tags,
-            dueDate: hasValidDueDate ? dueDate : null,
-          },
-    );
+    const updated = updateTask(task.id, {
+      title: cleanTitle,
+      description,
+      ...(isSubtask ? {} : { tags: tagResult.tags }),
+      dueDate: hasValidDueDate ? dueDate : null,
+    });
 
     if (!updated) {
       setTitleError("Couldn't save this task. Check the title and try again.");
@@ -197,7 +192,7 @@ export function TaskDetail({
           </div>
           <Dialog.Description id="task-detail-description" className="sr-only">
             {isSubtask
-              ? 'Edit the title, description, and nested subtasks for this subtask.'
+              ? 'Edit the title, description, due date, and nested subtasks for this subtask.'
               : 'Edit the title, description, due date, tags, and subtasks for this task.'}
           </Dialog.Description>
 
@@ -283,39 +278,37 @@ export function TaskDetail({
                 />
               </div>
 
-              {!isSubtask && (
-                <div>
-                  <label htmlFor="detail-due" className="field-label">
-                    Due date
-                  </label>
-                  <div className="relative">
-                    <input
-                      ref={dueInputRef}
-                      id="detail-due"
-                      type="date"
-                      value={dueDate}
-                      onChange={(event) => setDueDate(event.target.value)}
-                      onClick={(event) => openNativeDatePicker(event.currentTarget)}
-                      className="text-field date-field w-full pr-10"
-                    />
-                    {dueDate && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDueDate('');
-                          dueInputRef.current?.focus();
-                        }}
-                        className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
-                        aria-label="Clear due date"
-                        title="Clear due date"
-                        data-testid="clear-due-date"
-                      >
-                        <X size={14} strokeWidth={2.2} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
+              <div>
+                <label htmlFor="detail-due" className="field-label">
+                  Due date
+                </label>
+                <div className="relative">
+                  <input
+                    ref={dueInputRef}
+                    id="detail-due"
+                    type="date"
+                    value={dueDate}
+                    onChange={(event) => setDueDate(event.target.value)}
+                    onClick={(event) => openNativeDatePicker(event.currentTarget)}
+                    className="text-field date-field w-full pr-10"
+                  />
+                  {dueDate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDueDate('');
+                        dueInputRef.current?.focus();
+                      }}
+                      className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
+                      aria-label="Clear due date"
+                      title="Clear due date"
+                      data-testid="clear-due-date"
+                    >
+                      <X size={14} strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
-              )}
+              </div>
 
               {!isSubtask && (
                 <div>

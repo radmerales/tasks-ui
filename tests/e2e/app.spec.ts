@@ -1163,14 +1163,15 @@ test.describe('Tasks UI', () => {
     await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(
       'Leave comments on the timeline',
     );
-    // Root-only fields are not shown on a subtask editor.
-    await expect(dialog.getByLabel('Due date', { exact: true })).toHaveCount(0);
+    // Subtasks can carry their own due date; tags remain root-only.
+    await expect(dialog.getByLabel('Due date', { exact: true })).toBeVisible();
     await expect(dialog.getByLabel('Tags', { exact: true })).toHaveCount(0);
     // Lists are removed from task details entirely.
     await expect(dialog.getByLabel('List', { exact: true })).toHaveCount(0);
 
     await dialog.getByLabel('Title', { exact: true }).fill('Leave comments on the plan');
     await dialog.getByLabel('Description').fill('Focus on milestone dates.');
+    await dialog.getByLabel('Due date', { exact: true }).fill('2027-06-15');
     await dialog.getByLabel('Add a subtask').fill('Verify milestone dates');
     await expect(dialog.getByLabel('Add a subtask')).toBeFocused();
     await dialog.getByLabel('Add a subtask').press('Enter');
@@ -1186,6 +1187,7 @@ test.describe('Tasks UI', () => {
     const renamedLeaf = () =>
       reviewRow.getByTestId('subtask-row').filter({ hasText: 'Leave comments on the plan' });
     await expect(renamedLeaf()).toBeVisible();
+    await expect(renamedLeaf().getByTestId('subtask-due-date')).toContainText('Jun 15, 2027');
     await expect(page.getByTestId('nested-subtask-progress')).toHaveCount(0);
     await expect(
       renamedLeaf().getByTestId('subtask-row').filter({ hasText: 'Verify milestone dates' }),
@@ -1204,6 +1206,7 @@ test.describe('Tasks UI', () => {
       'data-status',
       'doing',
     );
+    await expect(reloadedLeaf.getByTestId('subtask-due-date')).toContainText('Jun 15, 2027');
     await expect(
       reloadedLeaf.getByTestId('subtask-row').filter({ hasText: 'Verify milestone dates' }),
     ).toBeVisible();
@@ -1392,7 +1395,10 @@ test.describe('Tasks UI', () => {
     ]);
     await expect(
       page.getByRole('status').filter({ hasText: /Moved under "Drop target"/ }),
-    ).toContainText('due date and tags cleared');
+    ).toContainText('tags cleared');
+    // The nested task keeps its due date while its root-only tags are cleared.
+    await expect(titleRow(targetRow(), 'Move me').getByTestId('subtask-due-date')).toBeVisible();
+    await expect(titleRow(targetRow(), 'Move me')).not.toContainText('#work');
     await expect(page.getByTestId('drop-indicator')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Undo' }).last().click();

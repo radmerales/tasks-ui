@@ -29,6 +29,13 @@ export function getCompletedCount(tasks: Task[]): number {
   return tasks.filter((task) => task.parentId === null && isTaskDone(task)).length;
 }
 
+/** Open root tasks waiting in the backlog (no due date), in manual order. */
+export function getBacklogTasks(data: AppData): Task[] {
+  return data.tasks
+    .filter((task) => task.parentId === null && isTaskOpen(task) && task.dueDate === null)
+    .sort(sortByOrder);
+}
+
 function sortByOrder(a: Task, b: Task): number {
   if (b.order !== a.order) return b.order - a.order;
   return b.createdAt.localeCompare(a.createdAt);
@@ -116,8 +123,7 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
     case 'week':
       return (
         isTaskOpen(task) &&
-        task.dueDate !== null &&
-        getNextDays(today, 3).includes(task.dueDate)
+        (task.dueDate === null || getNextDays(today, 3).includes(task.dueDate))
       );
     case 'upcoming':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate > today;
@@ -149,7 +155,7 @@ function cleanTags(rawTags: string[]): string[] {
  * Repairs persisted/imported task hierarchies:
  *  - drops duplicate task IDs, breaks parent cycles, removes missing parent links
  *  - promotes chains deeper than MAX_SUBTASK_DEPTH to root tasks
- *  - clears root-only fields (tags/due date) on subtasks
+ *  - clears root-only tags on subtasks
  *  - forces every descendant of a done task to done, with valid completion timestamps
  */
 export function sanitizeData(data: AppData): AppData {
@@ -228,7 +234,6 @@ export function sanitizeData(data: AppData): AppData {
       status,
       completedAt,
       tags: isSubtask ? [] : task.tags,
-      dueDate: isSubtask ? null : task.dueDate,
     });
   }
 

@@ -64,13 +64,13 @@ function sortRootSiblings(a: Task, b: Task): number {
   return a.id.localeCompare(b.id);
 }
 
-/** Applies a sibling reorder/nesting move and optionally updates the moved root's due date. */
+/** Applies a sibling reorder/nesting move and optionally updates the moved task's due date. */
 function buildMove(
   previous: AppData,
   taskId: string,
   targetId: string,
   position: TaskDropPosition,
-  dueDateOverride?: string,
+  dueDateOverride?: string | null,
 ): { tasks: Task[]; snapshot: Task[] } | null {
   if (!canMoveTask(previous.tasks, taskId, targetId, position)) return null;
 
@@ -84,10 +84,7 @@ function buildMove(
     ...task,
     parentId: destinationParentId,
     tags: destinationParentId === null ? task.tags : [],
-    dueDate:
-      destinationParentId === null
-        ? (dueDateOverride ?? task.dueDate)
-        : null,
+    dueDate: dueDateOverride !== undefined ? dueDateOverride : task.dueDate,
     updatedAt: now,
   };
 
@@ -155,7 +152,7 @@ export interface TaskContextValue {
   dismissedStorageWarning: boolean;
   dismissStorageWarning(): void;
   addTask(draft: TaskDraft): Task | null;
-  addSubtask(parentId: string, title: string): Task | null;
+  addSubtask(parentId: string, title: string, dueDate?: string | null): Task | null;
   updateTask(id: string, patch: TaskPatch): Task | null;
   setTaskStatus(id: string, status: TaskStatus): Task | null;
   /** Restores status + completedAt for a snackbar Undo; snapshot contains the whole affected subtree. */
@@ -170,7 +167,7 @@ export interface TaskContextValue {
    */
   moveTaskToDate(
     taskId: string,
-    dueDate: string,
+    dueDate: string | null,
     targetId?: string | null,
     position?: TaskDropPosition,
   ): Task[] | null;
@@ -328,7 +325,7 @@ export function TaskProvider({
   );
 
   const addSubtask = useCallback(
-    (parentId: string, rawTitle: string): Task | null => {
+    (parentId: string, rawTitle: string, dueDate?: string | null): Task | null => {
       const title = rawTitle.trim().slice(0, LIMITS.taskTitle);
       if (!title) return null;
 
@@ -348,7 +345,7 @@ export function TaskProvider({
         title,
         description: '',
         tags: [],
-        dueDate: null,
+        dueDate: isValidDateString(dueDate) ? dueDate : null,
         parentId,
         status: 'todo',
         completedAt: null,
@@ -381,15 +378,14 @@ export function TaskProvider({
           patch.description !== undefined
             ? patch.description.slice(0, LIMITS.taskDescription)
             : existing.description,
-        // Subtasks inherit their parent's tags and clear root-only due dates.
+        // Subtasks inherit their parent's tags but can schedule their own due date.
         tags: isSubtask
           ? []
           : patch.tags !== undefined
             ? cleanTags(patch.tags)
             : existing.tags,
-        dueDate: isSubtask
-          ? null
-          : patch.dueDate !== undefined
+        dueDate:
+          patch.dueDate !== undefined
             ? isValidDateString(patch.dueDate)
               ? patch.dueDate
               : null
@@ -512,7 +508,7 @@ export function TaskProvider({
           ...task,
           parentId,
           tags: parentId === null ? cleanTags(task.tags) : [],
-          dueDate: parentId === null ? task.dueDate : null,
+          dueDate: isValidDateString(task.dueDate) ? task.dueDate : null,
         };
       });
 
@@ -536,11 +532,11 @@ export function TaskProvider({
   const moveTaskToDate = useCallback(
     (
       taskId: string,
-      dueDate: string,
+      dueDate: string | null,
       targetId: string | null = null,
       position: TaskDropPosition = 'after',
     ): Task[] | null => {
-      if (!isValidDateString(dueDate)) return null;
+      if (dueDate !== null && !isValidDateString(dueDate)) return null;
       const previous = dataRef.current;
       const task = previous.tasks.find((entry) => entry.id === taskId);
       if (!task || task.parentId !== null || task.status === 'done') return null;

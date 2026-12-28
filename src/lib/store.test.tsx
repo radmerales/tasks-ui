@@ -200,7 +200,7 @@ describe('task store', () => {
       result.current.setTaskStatus(parent.id, 'todo');
     });
 
-    // Editing a subtask updates its title/description but ignores root-only fields.
+    // Editing a subtask updates its title/description/due date but ignores root-only tags.
     act(() => {
       result.current.updateTask(child.id, {
         title: 'Phase 1 — updated',
@@ -214,11 +214,18 @@ describe('task store', () => {
       title: 'Phase 1 — updated',
       description: 'Child description',
       tags: [],
-      dueDate: null,
+      dueDate: '2026-12-30',
       parentId: parent.id,
     });
 
-    expect(result.current.data.tasks).toHaveLength(4);
+    // Subtasks can be created with their own due date.
+    let datedChild!: Task;
+    act(() => {
+      datedChild = result.current.addSubtask(parent.id, 'Phase 3', '2027-01-05')!;
+    });
+    expect(datedChild).toMatchObject({ title: 'Phase 3', dueDate: '2027-01-05' });
+
+    expect(result.current.data.tasks).toHaveLength(5);
   });
 
   it('enforces the maximum subtask nesting depth', async () => {
@@ -266,8 +273,8 @@ describe('task store', () => {
     });
     const originalSource = result.current.data.tasks.find((task) => task.id === source.id)!;
 
-    // Drop Source onto Target: it becomes a subtask, its subtree follows, and
-    // root-only fields are cleared.
+    // Drop Source onto Target: it becomes a subtask, its subtree follows,
+    // root-only tags are cleared, and its due date is kept.
     let snapshot: Task[] | null = null;
     act(() => {
       snapshot = result.current.moveTask(source.id, target.id, 'inside');
@@ -276,7 +283,7 @@ describe('task store', () => {
     expect(result.current.data.tasks.find((task) => task.id === source.id)).toMatchObject({
       parentId: target.id,
       tags: [],
-      dueDate: null,
+      dueDate: '2026-12-28',
     });
     expect(result.current.data.tasks.find((task) => task.id === sourceChild.id)?.parentId).toBe(
       source.id,

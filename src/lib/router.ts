@@ -26,6 +26,7 @@ export function parseHash(hash: string): View {
     case 'today':
       return value ? { kind: 'inbox' } : { kind: 'today' };
     case 'week':
+    case '3-days':
       return value ? { kind: 'inbox' } : { kind: 'week' };
     case 'upcoming':
       return value ? { kind: 'inbox' } : { kind: 'upcoming' };
