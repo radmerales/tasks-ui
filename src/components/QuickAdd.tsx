@@ -433,7 +433,7 @@ export function QuickAdd({
   }
 
   return (
-    <div ref={containerRef} className="relative mb-3">
+    <div ref={containerRef} className="relative mb-3 animate-quick-add-in">
       <form
         onSubmit={handleFormSubmit}
         onKeyDown={handleFormKeyDown}

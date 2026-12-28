@@ -2,6 +2,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   CalendarDays,
   CalendarRange,
+  ChevronLeft,
+  ChevronRight,
   CircleCheck,
   Columns3,
   Download,
@@ -33,6 +35,7 @@ import {
   AddTaskTrigger,
   TaskViewContent,
   ViewHeader,
+  describeView,
 } from './components/TaskViews';
 import { backupFilename, createBackup, parseBackupFile } from './lib/backup';
 import { LIMITS } from './lib/constants';
@@ -485,6 +488,11 @@ export default function App() {
     ? Math.max(0, getSubtreeTasks(data.tasks, deleteTaskTarget.id).length - 1)
     : 0;
 
+  const nextSwipeView = cyclePrimaryView(view, 'next');
+  const prevSwipeView = cyclePrimaryView(view, 'prev');
+  const nextSwipeLabel = describeView(data, nextSwipeView, today).title;
+  const prevSwipeLabel = describeView(data, prevSwipeView, today).title;
+
   const sidebarAction = (action: () => void) => () => {
     setMobileNavOpen(false);
     action();
@@ -543,12 +551,28 @@ export default function App() {
         {renderSidebar()}
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div data-swipe-root className="relative flex min-w-0 flex-1 flex-col">
         <MobileHeader
           onOpenNav={() => setMobileNavOpen(true)}
           onOpenQuickAdd={openQuickAdd}
           onOpenCommands={() => setCommandOpen(true)}
         />
+
+        <div className="swipe-cue-layer" aria-hidden="true">
+          <div className="swipe-cue" data-swipe-cue="left">
+            <ChevronLeft size={15} strokeWidth={2.4} />
+            <span>{nextSwipeLabel}</span>
+          </div>
+          <div className="swipe-cue" data-swipe-cue="right">
+            <span>{prevSwipeLabel}</span>
+            <ChevronRight size={15} strokeWidth={2.4} />
+          </div>
+          <div className="swipe-cue" data-swipe-cue="down">
+            <Plus size={15} strokeWidth={2.5} />
+            <span className="swipe-cue-idle">Pull down to add task</span>
+            <span className="swipe-cue-ready-text">Release to add task</span>
+          </div>
+        </div>
 
         {storageWarning && !dismissedStorageWarning && (
           <div
@@ -575,6 +599,7 @@ export default function App() {
           className="min-h-0 flex-1 overflow-y-auto outline-none"
         >
           <div
+            data-swipe-surface
             className={
               view.kind === 'week'
                 ? 'mx-auto w-full max-w-[1440px] px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pt-10'

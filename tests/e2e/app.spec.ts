@@ -10,7 +10,12 @@ async function openFresh(page: import('@playwright/test').Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
 }
 
-async function swipeOnPage(page: Page, dx: number, dy: number) {
+async function swipeOnPage(
+  page: Page,
+  dx: number,
+  dy: number,
+  beforeEnd?: () => Promise<void>,
+) {
   const heading = page.getByRole('heading', { level: 1 });
   const box = await heading.boundingBox();
   const viewport = page.viewportSize();
@@ -41,6 +46,7 @@ async function swipeOnPage(page: Page, dx: number, dy: number) {
         ],
       });
     }
+    if (beforeEnd) await beforeEnd();
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } finally {
     await client.detach();
@@ -1895,22 +1901,45 @@ test.describe('Tasks UI', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
     test('swipe down opens quick add and swipe left/right cycles tabs', async ({ page }) => {
+      const root = page.locator('[data-swipe-root]');
+      const surface = page.locator('[data-swipe-surface]');
+      const downCue = page.locator('[data-swipe-cue="down"]');
+      const leftCue = page.locator('[data-swipe-cue="left"]');
+
       await openFresh(page);
 
       // A short horizontal nudge stays on the current tab.
       await swipeOnPage(page, 30, 0);
       await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
 
-      // Swiping down opens quick add and focuses the task title input.
-      await swipeOnPage(page, 0, 140);
+      // Swiping down follows the finger, lights up the add-task cue, then opens quick add.
+      await swipeOnPage(page, 0, 140, async () => {
+        await expect(root).toHaveAttribute('data-swipe-direction', 'down');
+        await expect(root).toHaveAttribute('data-swipe-ready', 'true');
+        const transform = await surface.evaluate((el) => (el as HTMLElement).style.transform);
+        expect(transform).toContain('translate3d(0px');
+        await expect(downCue).toContainText('Release to add task');
+        await expect
+          .poll(() => downCue.evaluate((el) => Number(getComputedStyle(el).opacity)))
+          .toBeGreaterThan(0.5);
+      });
       const quickAdd = page.getByTestId('quick-add');
       await expect(quickAdd).toBeVisible();
       await expect(page.getByLabel('Task title')).toBeFocused();
       await page.getByRole('button', { name: 'Close quick add' }).click();
       await expect(quickAdd).toHaveCount(0);
 
-      // Swipe left advances through the primary tabs.
-      await swipeOnPage(page, -110, 0);
+      // Swipe left previews the next tab with a cue and moves the surface with the finger.
+      await swipeOnPage(page, -110, 0, async () => {
+        await expect(root).toHaveAttribute('data-swipe-direction', 'left');
+        await expect(root).toHaveAttribute('data-swipe-ready', 'true');
+        const transform = await surface.evaluate((el) => (el as HTMLElement).style.transform);
+        expect(transform).toMatch(/translate3d\(-\d/);
+        await expect(leftCue).toContainText('Today');
+        await expect
+          .poll(() => leftCue.evaluate((el) => Number(getComputedStyle(el).opacity)))
+          .toBeGreaterThan(0.5);
+      });
       await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
       await swipeOnPage(page, -110, 0);
       await expect(page.getByRole('heading', { level: 1, name: '3 days' })).toBeVisible();
