@@ -106,7 +106,7 @@ function DragHandle({
       onClick={(event) => event.stopPropagation()}
       className={cn(
         'absolute -left-5 hidden w-5 cursor-grab items-center justify-center rounded border-0 bg-transparent p-0 text-faint opacity-0 transition-opacity hover:bg-hover hover:text-muted focus-visible:opacity-100 active:cursor-grabbing md:inline-flex',
-        small ? 'top-[1px] h-[17px]' : 'top-0.5 h-[19px]',
+        small ? 'top-1/2 h-[17px] -translate-y-1/2' : 'top-1/2 h-[19px] -translate-y-1/2',
         hoverClass,
       )}
     >
@@ -183,7 +183,7 @@ function SubtaskItem({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'group/subtask relative flex items-start gap-2.5 transition-colors',
+          'group/subtask relative flex items-center gap-2.5 transition-colors',
           activeDrop === 'inside' && 'bg-accent-soft ring-2 ring-accent/40',
         )}
       >
@@ -217,7 +217,6 @@ function SubtaskItem({
           taskTitle={task.title}
           onToggle={() => onToggle(task)}
           testId="subtask-status"
-          className="mt-[1px]"
         />
         <div
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2"
@@ -254,7 +253,7 @@ function SubtaskItem({
           title="Delete subtask"
           data-testid="quick-delete-subtask"
           data-task-id={task.id}
-          className="icon-btn -mt-0.5 -mr-1 h-7 w-7 shrink-0 text-faint opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 group-hover/subtask:opacity-100 max-md:opacity-100"
+          className="icon-btn -mr-1 h-6 w-6 shrink-0 text-faint opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 group-hover/subtask:opacity-100 max-md:opacity-100"
         >
           <Trash2 size={14} aria-hidden="true" />
         </button>
@@ -348,7 +347,7 @@ export function TaskRow({
   return (
     <div
       className={cn(
-        'relative -mx-2 border-b border-line px-2 py-3 transition-colors hover:bg-hover/70',
+        'relative -mx-2 border-b border-line px-2 py-2 transition-colors hover:bg-hover/70',
         isDragging && 'opacity-50',
       )}
       data-testid="task-row"
@@ -365,7 +364,7 @@ export function TaskRow({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'group/row relative flex items-start gap-3 transition-colors',
+          'group/row relative flex items-center gap-3 transition-colors',
           activeDrop === 'inside' && 'bg-accent-soft ring-2 ring-accent/40',
         )}
       >
@@ -397,7 +396,6 @@ export function TaskRow({
           taskTitle={task.title}
           onToggle={() => onToggle(task)}
           testId="task-status"
-          className="mt-0.5"
         />
 
         <div
@@ -480,7 +478,7 @@ export function TaskRow({
           )}
         </div>
 
-        <div className="-mt-0.5 -mr-1 flex shrink-0 items-center gap-0.5">
+        <div className="-mr-1 flex shrink-0 items-center gap-0.5">
         <button
           type="button"
           onClick={() => onQuickDelete(task)}
@@ -488,7 +486,7 @@ export function TaskRow({
           title="Delete task"
           data-testid="quick-delete-task"
           data-task-id={task.id}
-          className="icon-btn h-8 w-8 text-faint opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 group-hover/row:opacity-100 max-md:opacity-100"
+          className="icon-btn h-7 w-7 text-faint opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 group-hover/row:opacity-100 max-md:opacity-100"
         >
           <Trash2 size={16} aria-hidden="true" />
         </button>
@@ -496,7 +494,7 @@ export function TaskRow({
           <DropdownMenu.Trigger asChild>
             <button
               type="button"
-              className="icon-btn h-8 w-8 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"
+              className="icon-btn h-7 w-7 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"
               aria-label={`More actions for "${task.title}"`}
             >
               <MoreHorizontal size={17} aria-hidden="true" />
