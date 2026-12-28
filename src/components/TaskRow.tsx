@@ -268,7 +268,6 @@ function SubtaskItem({
               />
             </Popover.Root>
           )}
-          <SubtaskIcon size={11} />
           <button
             type="button"
             onClick={(event) => {

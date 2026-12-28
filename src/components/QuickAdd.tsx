@@ -629,7 +629,7 @@ export function QuickAdd({
 
       <div
         className={cn(
-          'absolute inset-x-0 top-full z-40 mt-1.5 overflow-hidden rounded-xl border border-line bg-canvas shadow-pop',
+          'absolute inset-x-0 top-full z-40 mt-1.5 animate-popup-in overflow-hidden rounded-xl border border-line bg-canvas shadow-pop',
           showSuggestions ? 'block' : 'hidden',
         )}
         data-testid={suggestionMode === 'date' ? 'date-suggestions' : 'tag-suggestions'}

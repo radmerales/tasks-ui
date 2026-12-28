@@ -14,6 +14,7 @@ import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
 
 interface TaskDetailProps {
+  open: boolean;
   task: Task;
   /** All tasks, used to render nested child tasks. */
   tasks: Task[];
@@ -30,6 +31,7 @@ interface TaskDetailProps {
 }
 
 export function TaskDetail({
+  open,
   task,
   tasks,
   initialFocus = 'title',
@@ -174,9 +176,9 @@ export function TaskDetail({
 
   return (
     <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
       }}
     >
       <Dialog.Portal>

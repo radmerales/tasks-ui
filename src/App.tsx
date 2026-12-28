@@ -94,12 +94,18 @@ export default function App() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddFocusToken, setQuickAddFocusToken] = useState(0);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const [detailSession, setDetailSession] = useState(0);
   const [detailFocus, setDetailFocus] = useState<'title' | 'subtask'>('title');
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [deleteTaskTarget, setDeleteTaskTarget] = useState<Task | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteTaskDescendantCount, setDeleteTaskDescendantCount] = useState(0);
   const [pendingImport, setPendingImport] = useState<AppData | null>(null);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [importExistingScope, setImportExistingScope] = useState('');
+  const lastDetailTaskRef = useRef<Task | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingAddedTaskId = useRef<string | null>(null);
 
@@ -135,13 +141,17 @@ export default function App() {
   const detailTask = detailTaskId
     ? (data.tasks.find((task) => task.id === detailTaskId) ?? null)
     : null;
+  if (detailTask) lastDetailTaskRef.current = detailTask;
+  // Keep rendering the last task while its dialog plays the closing animation.
+  const renderedDetailTask = detailTask ?? lastDetailTaskRef.current;
+  const detailOpen = detailTask !== null;
   const modalOpen =
     commandOpen ||
     shortcutsOpen ||
     mobileNavOpen ||
-    detailTask !== null ||
-    deleteTaskTarget !== null ||
-    pendingImport !== null;
+    detailOpen ||
+    deleteDialogOpen ||
+    importDialogOpen;
 
   const mainRef = useSwipeActions<HTMLElement>({
     enabled: ready && !modalOpen,
@@ -211,11 +221,13 @@ export default function App() {
 
   const handleOpenTask = useCallback((task: Task) => {
     setDetailFocus('title');
+    setDetailSession((session) => session + 1);
     setDetailTaskId(task.id);
   }, []);
 
   const handleAddSubtask = useCallback((task: Task) => {
     setDetailFocus('subtask');
+    setDetailSession((session) => session + 1);
     setDetailTaskId(task.id);
   }, []);
 
@@ -267,10 +279,17 @@ export default function App() {
     [deleteTask, restoreTasks, toast],
   );
 
-  const handleRequestDeleteTask = useCallback((task: Task) => {
-    setDetailTaskId(null);
-    setDeleteTaskTarget(task);
-  }, []);
+  const handleRequestDeleteTask = useCallback(
+    (task: Task) => {
+      setDetailTaskId(null);
+      setDeleteTaskTarget(task);
+      setDeleteTaskDescendantCount(
+        Math.max(0, getSubtreeTasks(data.tasks, task.id).length - 1),
+      );
+      setDeleteDialogOpen(true);
+    },
+    [data.tasks],
+  );
 
   const handleQuickDeleteTask = useCallback(
     (task: Task) => {
@@ -282,7 +301,7 @@ export default function App() {
   const handleConfirmDeleteTask = useCallback(() => {
     if (!deleteTaskTarget) return;
     const target = deleteTaskTarget;
-    setDeleteTaskTarget(null);
+    setDeleteDialogOpen(false);
     deleteTaskWithUndo(target);
   }, [deleteTaskTarget, deleteTaskWithUndo]);
 
@@ -382,18 +401,20 @@ export default function App() {
           return;
         }
         setPendingImport(parsed.data);
+        setImportExistingScope(backupScopeLabel(data.tasks));
+        setImportDialogOpen(true);
       } catch {
         toast({ message: "Couldn't read that file. Try exporting a fresh backup and importing it." });
       }
     },
-    [toast],
+    [data.tasks, toast],
   );
 
   const handleConfirmImport = useCallback(() => {
     if (!pendingImport) return;
     const restored = pendingImport;
+    setImportDialogOpen(false);
     replaceData(restored);
-    setPendingImport(null);
     setDetailTaskId(null);
     setQuickAddOpen(false);
     navigate({ kind: 'inbox' });
@@ -508,15 +529,10 @@ export default function App() {
     return list;
   }, [data.tasks, handleExportBackup, navigate, openQuickAdd, requestImport]);
 
-  const deleteTaskDescendantCount = deleteTaskTarget
-    ? Math.max(0, getSubtreeTasks(data.tasks, deleteTaskTarget.id).length - 1)
-    : 0;
-
   const nextSwipeView = cyclePrimaryView(view, 'next');
   const prevSwipeView = cyclePrimaryView(view, 'prev');
   const nextSwipeLabel = describeView(data, nextSwipeView, today).title;
   const prevSwipeLabel = describeView(data, prevSwipeView, today).title;
-
   const sidebarAction = (action: () => void) => () => {
     setMobileNavOpen(false);
     action();
@@ -675,14 +691,17 @@ export default function App() {
         </Dialog.Portal>
       </Dialog.Root>
 
-      {commandOpen && (
-        <CommandPanel commands={commands} onClose={() => setCommandOpen(false)} />
-      )}
+      <CommandPanel
+        open={commandOpen}
+        commands={commands}
+        onClose={() => setCommandOpen(false)}
+      />
 
-      {detailTask && (
+      {renderedDetailTask && (
         <TaskDetail
-          key={detailTask.id}
-          task={detailTask}
+          key={`${renderedDetailTask.id}-${detailSession}`}
+          open={detailOpen}
+          task={renderedDetailTask}
           tasks={data.tasks}
           initialFocus={detailFocus}
           today={today}
@@ -693,10 +712,11 @@ export default function App() {
         />
       )}
 
-      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {deleteTaskTarget && (
         <ConfirmDialog
+          open={deleteDialogOpen}
           title={deleteTaskTarget.parentId !== null ? 'Delete subtask?' : 'Delete task?'}
           description={
             <>
@@ -709,18 +729,19 @@ export default function App() {
           }
           confirmLabel={deleteTaskTarget.parentId !== null ? 'Delete subtask' : 'Delete task'}
           onConfirm={handleConfirmDeleteTask}
-          onClose={() => setDeleteTaskTarget(null)}
+          onClose={() => setDeleteDialogOpen(false)}
         />
       )}
 
       {pendingImport && (
         <ConfirmDialog
+          open={importDialogOpen}
           title="Replace your current data?"
           description={
             <>
               Importing this backup replaces your current data (
               <span className="font-medium text-ink">
-                {backupScopeLabel(data.tasks)}
+                {importExistingScope}
               </span>
               ) with the backup (
               <span className="font-medium text-ink">
@@ -731,7 +752,7 @@ export default function App() {
           }
           confirmLabel="Replace data"
           onConfirm={handleConfirmImport}
-          onClose={() => setPendingImport(null)}
+          onClose={() => setImportDialogOpen(false)}
         />
       )}
 

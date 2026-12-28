@@ -22,7 +22,11 @@ export interface ToastOptions {
 
 interface ToastItem extends ToastOptions {
   id: number;
+  closing?: boolean;
 }
+
+/** Matches the toast-out animation duration so the fade finishes before unmounting. */
+const TOAST_EXIT_MS = 170;
 
 interface ToastContextValue {
   toast(options: ToastOptions): void;
@@ -41,7 +45,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timer);
       timers.current.delete(id);
     }
-    setToasts((current) => current.filter((item) => item.id !== id));
+    setToasts((current) => {
+      if (!current.some((item) => item.id === id && !item.closing)) return current;
+      return current.map((item) => (item.id === id ? { ...item, closing: true } : item));
+    });
+    const exitTimer = window.setTimeout(() => {
+      timers.current.delete(id);
+      setToasts((current) => current.filter((item) => item.id !== id));
+    }, TOAST_EXIT_MS);
+    timers.current.set(id, exitTimer);
   }, []);
 
   const toast = useCallback(
@@ -82,7 +94,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={item.id}
             role="status"
-            className="pointer-events-auto flex max-w-[min(100%,460px)] items-center gap-3 rounded-xl bg-[#292827] px-4 py-2.5 text-[13px] text-white shadow-pop animate-toast-in"
+            className={`flex max-w-[min(100%,460px)] items-center gap-3 rounded-xl bg-[#292827] px-4 py-2.5 text-[13px] text-white shadow-pop ${
+              item.closing ? 'pointer-events-none animate-toast-out' : 'pointer-events-auto animate-toast-in'
+            }`}
           >
             <span className="min-w-0">{item.message}</span>
             {item.action && (

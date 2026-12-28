@@ -29,12 +29,17 @@
   --shadow-card: 0 2px 10px rgb(0 0 0 / 0.07), 0 0 0 1px rgb(0 0 0 / 0.04);
   --shadow-soft: 0 1px 3px rgb(0 0 0 / 0.08);
 
-  --animate-overlay-in: overlay-in 160ms ease-out;
-  --animate-overlay-out: overlay-out 130ms ease-in;
-  --animate-dialog-in: dialog-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-dialog-out: dialog-out 130ms ease-in;
+  --animate-overlay-in: overlay-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-overlay-out: overlay-out 150ms cubic-bezier(0.4, 0, 1, 1);
+  --animate-dialog-in: dialog-in 230ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-dialog-out: dialog-out 160ms cubic-bezier(0.4, 0, 1, 1);
+  --animate-command-in: command-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-command-out: command-out 160ms cubic-bezier(0.4, 0, 1, 1);
+  --animate-popup-in: popup-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-popup-out: popup-out 130ms cubic-bezier(0.4, 0, 1, 1);
   --animate-fade-in: fade-in 140ms ease-out;
-  --animate-toast-in: toast-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-toast-in: toast-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-toast-out: toast-out 170ms cubic-bezier(0.4, 0, 1, 1);
   --animate-quick-add-in: quick-add-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -59,7 +64,7 @@
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -48%) scale(0.97);
+    transform: translate(-50%, -47%) scale(0.94);
   }
   to {
     opacity: 1;
@@ -74,7 +79,7 @@
   }
   to {
     opacity: 0;
-    transform: translate(-50%, -48%) scale(0.97);
+    transform: translate(-50%, -48.5%) scale(0.96);
   }
 }
 
@@ -99,11 +104,55 @@
 @keyframes command-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(-8px) scale(0.985);
+    transform: translateX(-50%) translateY(-10px) scale(0.97);
   }
   to {
     opacity: 1;
     transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@keyframes command-out {
+  from {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-6px) scale(0.98);
+  }
+}
+
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--popup-shift-x, 0px), var(--popup-shift-y, -4px)) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes popup-out {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--popup-shift-x, 0px), var(--popup-shift-y, -4px)) scale(0.97);
+  }
+}
+
+@keyframes menu-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -119,11 +168,22 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translateY(12px) scale(0.96);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
   }
 }
 
@@ -216,6 +276,17 @@
 
   .dialog-overlay[data-state='closed'] {
     animation: var(--animate-overlay-out);
+    pointer-events: none;
+  }
+
+  /* Closing surfaces must not intercept clicks while they fade away. */
+  .dialog-content[data-state='closed'],
+  .command-content[data-state='closed'],
+  .drawer-content[data-state='closed'],
+  .menu-content[data-state='closed'],
+  .popover-content[data-state='closed'],
+  .date-popover[data-state='closed'] {
+    pointer-events: none;
   }
 
   .dialog-content {
@@ -259,7 +330,14 @@
     border-radius: 14px;
     background: var(--color-canvas);
     box-shadow: var(--shadow-pop);
-    animation: command-in 190ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .command-content[data-state='open'] {
+    animation: var(--animate-command-in);
+  }
+
+  .command-content[data-state='closed'] {
+    animation: var(--animate-command-out);
   }
 
   .drawer-content {
@@ -275,11 +353,11 @@
   }
 
   .drawer-content[data-state='open'] {
-    animation: drawer-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: drawer-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .drawer-content[data-state='closed'] {
-    animation: drawer-out 160ms ease-in;
+    animation: drawer-out 200ms cubic-bezier(0.4, 0, 1, 1);
   }
 
   .menu-content {
@@ -291,7 +369,6 @@
     background: var(--color-canvas);
     padding: 5px;
     box-shadow: var(--shadow-pop);
-    animation: var(--animate-fade-in);
   }
 
   .popover-content {
@@ -300,7 +377,6 @@
     background: var(--color-canvas);
     padding: 12px;
     box-shadow: var(--shadow-pop);
-    animation: var(--animate-fade-in);
   }
 
   /* Due date picker pop-up: styled to echo the operating system's native calendar. */
@@ -311,7 +387,73 @@
     background: var(--color-canvas);
     padding: 10px;
     box-shadow: var(--shadow-pop);
-    animation: var(--animate-fade-in);
+  }
+
+  /*
+   * Floating surfaces fade, scale and slide from the side they are anchored to.
+   * Radix keeps the element mounted while [data-state='closed'] animates, which
+   * makes dismissals feel as considered as openings.
+   */
+  .menu-content,
+  .popover-content,
+  .date-popover {
+    --popup-shift-x: 0px;
+    --popup-shift-y: -5px;
+    transform-origin: var(--radix-popper-transform-origin, center);
+    will-change: opacity, transform;
+  }
+
+  .menu-content[data-side='top'],
+  .popover-content[data-side='top'],
+  .date-popover[data-side='top'] {
+    --popup-shift-x: 0px;
+    --popup-shift-y: 5px;
+  }
+
+  .menu-content[data-side='left'],
+  .popover-content[data-side='left'],
+  .date-popover[data-side='left'] {
+    --popup-shift-x: 5px;
+    --popup-shift-y: 0px;
+  }
+
+  .menu-content[data-side='right'],
+  .popover-content[data-side='right'],
+  .date-popover[data-side='right'] {
+    --popup-shift-x: -5px;
+    --popup-shift-y: 0px;
+  }
+
+  .menu-content[data-state='open'],
+  .popover-content[data-state='open'],
+  .date-popover[data-state='open'] {
+    animation: var(--animate-popup-in);
+  }
+
+  .menu-content[data-state='closed'],
+  .popover-content[data-state='closed'],
+  .date-popover[data-state='closed'] {
+    animation: var(--animate-popup-out);
+  }
+
+  .menu-content[data-state='open'] .menu-item {
+    animation: menu-item-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .menu-content[data-state='open'] .menu-item:nth-child(2) {
+    animation-delay: 18ms;
+  }
+
+  .menu-content[data-state='open'] .menu-item:nth-child(3) {
+    animation-delay: 36ms;
+  }
+
+  .menu-content[data-state='open'] .menu-item:nth-child(4) {
+    animation-delay: 54ms;
+  }
+
+  .menu-content[data-state='open'] .menu-item:nth-child(n + 5) {
+    animation-delay: 72ms;
   }
 
   .date-calendar {

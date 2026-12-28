@@ -23,6 +23,7 @@ export interface CommandItem {
 
 interface CommandPanelProps {
   commands: CommandItem[];
+  open: boolean;
   onClose: () => void;
 }
 
@@ -33,10 +34,16 @@ function matchesQuery(command: CommandItem, query: string): boolean {
   return terms.every((term) => haystack.includes(term));
 }
 
-export function CommandPanel({ commands, onClose }: CommandPanelProps) {
+export function CommandPanel({ commands, open, onClose }: CommandPanelProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery('');
+    setActiveIndex(0);
+  }, [open]);
 
   const filtered = useMemo(
     () => commands.filter((command) => matchesQuery(command, query)),
@@ -99,9 +106,9 @@ export function CommandPanel({ commands, onClose }: CommandPanelProps) {
 
   return (
     <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
       }}
     >
       <Dialog.Portal>

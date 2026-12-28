@@ -72,7 +72,6 @@ function WeekSubtaskItem({
           testId="subtask-status"
           className="mt-px"
         />
-        <SubtaskIcon size={10} className="mt-[3px]" />
         <div className="min-w-0 flex-1">
           <button
             type="button"

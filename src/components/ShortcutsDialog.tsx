@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { Kbd } from './Kbd';
 
 interface ShortcutsDialogProps {
+  open: boolean;
   onClose: () => void;
 }
 
@@ -26,12 +27,12 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['↑', '↓'], label: 'Move through command panel results' },
 ];
 
-export function ShortcutsDialog({ onClose }: ShortcutsDialogProps) {
+export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
   return (
     <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
       }}
     >
       <Dialog.Portal>

@@ -4,6 +4,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 interface ConfirmDialogProps {
   title: string;
   description: ReactNode;
+  open: boolean;
   confirmLabel: string;
   cancelLabel?: string;
   tone?: 'danger' | 'primary';
@@ -14,6 +15,7 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({
   title,
   description,
+  open,
   confirmLabel,
   cancelLabel = 'Cancel',
   tone = 'danger',
@@ -31,9 +33,9 @@ export function ConfirmDialog({
 
   return (
     <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
       }}
     >
       <Dialog.Portal>
