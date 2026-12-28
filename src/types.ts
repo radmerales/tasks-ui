@@ -32,6 +32,7 @@ export interface AppData {
 export type View =
   | { kind: 'inbox' }
   | { kind: 'today' }
+  | { kind: 'week' }
   | { kind: 'upcoming' }
   | { kind: 'completed' }
   | { kind: 'tag'; tag: string };

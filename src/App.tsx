@@ -3,6 +3,7 @@ import {
   CalendarDays,
   CalendarRange,
   CircleCheck,
+  Columns3,
   Download,
   Inbox,
   Keyboard,
@@ -35,6 +36,7 @@ import {
 } from './components/TaskViews';
 import { backupFilename, createBackup, parseBackupFile } from './lib/backup';
 import { LIMITS } from './lib/constants';
+import { formatWeekdayDate } from './lib/dates';
 import { downloadFile } from './lib/download';
 import { parseHash, viewToHash } from './lib/router';
 import { getSubtreeTasks } from './lib/hierarchy';
@@ -77,6 +79,7 @@ export default function App() {
     deleteTask,
     restoreTasks,
     moveTask,
+    moveTaskToDate,
     restoreTaskPlacements,
     replaceData,
   } = useTasks();
@@ -285,6 +288,25 @@ export default function App() {
     [data.tasks, moveTask, restoreTaskPlacements, toast],
   );
 
+  const handleMoveTaskToDate = useCallback(
+    (taskId: string, dueDate: string, targetId: string | null = null, position: TaskDropPosition = 'after') => {
+      const task = data.tasks.find((entry) => entry.id === taskId);
+      if (!task || task.parentId !== null) return;
+      const snapshot = moveTaskToDate(taskId, dueDate, targetId, position);
+      if (!snapshot) return;
+      toast({
+        message: `Moved to ${formatWeekdayDate(dueDate)}`,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            restoreTaskPlacements(snapshot);
+          },
+        },
+      });
+    },
+    [data.tasks, moveTaskToDate, restoreTaskPlacements, toast],
+  );
+
   const handleTagClick = useCallback(
     (tag: string) => navigate({ kind: 'tag', tag }),
     [navigate],
@@ -373,6 +395,15 @@ export default function App() {
         keywords: 'open navigate due',
         icon: <CalendarDays size={17} />,
         onSelect: () => navigate({ kind: 'today' }),
+      },
+      {
+        id: 'go-week',
+        group: 'Go to',
+        label: 'Week',
+        description: 'Plan tasks across this week',
+        keywords: 'open navigate week board',
+        icon: <Columns3 size={17} />,
+        onSelect: () => navigate({ kind: 'week' }),
       },
       {
         id: 'go-upcoming',
@@ -532,7 +563,13 @@ export default function App() {
           tabIndex={-1}
           className="min-h-0 flex-1 overflow-y-auto outline-none"
         >
-          <div className="mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10">
+          <div
+            className={
+              view.kind === 'week'
+                ? 'mx-auto w-full max-w-[1440px] px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pt-10'
+                : 'mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10'
+            }
+          >
             <ViewHeader data={data} view={view} today={today} />
 
             {quickAddOpen && view.kind !== 'completed' ? (
@@ -559,6 +596,7 @@ export default function App() {
               onTagClick={handleTagClick}
               onOpenQuickAdd={openQuickAdd}
               onMoveTask={handleMoveTask}
+              onMoveTaskToDate={handleMoveTaskToDate}
             />
           </div>
         </main>

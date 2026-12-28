@@ -1,0 +1,506 @@
+import { GripVertical } from 'lucide-react';
+import { useCallback, useMemo, useState, type DragEvent } from 'react';
+import { cn } from '../lib/cn';
+import {
+  formatDayNumber,
+  formatWeekdayDate,
+  formatWeekdayShort,
+  getNextDays,
+} from '../lib/dates';
+import { getOpenSubtasks } from '../lib/hierarchy';
+import { getTasksForView } from '../lib/selectors';
+import type { AppData, Task, TaskDropPosition } from '../types';
+import { TagPill } from './TagPill';
+import { TaskStatusButton } from './TaskStatusButton';
+
+interface WeekBoardProps {
+  data: AppData;
+  today: string;
+  onOpenTask: (task: Task) => void;
+  onToggleTask: (task: Task) => void;
+  onTagClick: (tag: string) => void;
+  onMoveTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
+  onMoveTaskToDate: (
+    taskId: string,
+    dueDate: string,
+    targetId?: string | null,
+    position?: TaskDropPosition,
+  ) => void;
+}
+
+type WeekDropTarget =
+  | { kind: 'card'; taskId: string; position: 'before' | 'after' }
+  | { kind: 'column'; date: string }
+  | null;
+
+const MAX_VISIBLE_TAGS = 3;
+
+interface WeekSubtaskItemProps {
+  task: Task;
+  allTasks: Task[];
+  onOpen: (task: Task) => void;
+  onToggle: (task: Task) => void;
+}
+
+function WeekSubtaskItem({ task, allTasks, onOpen, onToggle }: WeekSubtaskItemProps) {
+  const children = getOpenSubtasks(allTasks, task.id);
+
+  return (
+    <li data-testid="subtask-row" data-task-id={task.id} data-status={task.status}>
+      <div className="flex items-start gap-1.5">
+        <TaskStatusButton
+          small
+          status={task.status}
+          taskTitle={task.title}
+          onToggle={() => onToggle(task)}
+          testId="subtask-status"
+          className="mt-px"
+        />
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpen(task);
+          }}
+          title={task.title}
+          className={cn(
+            'line-clamp-2 min-w-0 flex-1 text-left text-[11px] leading-[15px] font-normal break-words outline-none',
+            task.status === 'done' ? 'text-faint line-through' : 'text-muted hover:text-ink',
+          )}
+          data-testid="subtask-title"
+        >
+          {task.title}
+        </button>
+      </div>
+      {children.length > 0 && (
+        <ul
+          className="mt-1 ml-2.5 space-y-1"
+          aria-label={`Open subtasks for ${task.title}`}
+        >
+          {children.map((child) => (
+            <WeekSubtaskItem
+              key={child.id}
+              task={child}
+              allTasks={allTasks}
+              onOpen={onOpen}
+              onToggle={onToggle}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+interface WeekTaskCardProps {
+  task: Task;
+  allTasks: Task[];
+  columnDate: string;
+  draggedTaskId: string | null;
+  activeDrop: 'before' | 'after' | null;
+  onOpen: (task: Task) => void;
+  onToggle: (task: Task) => void;
+  onTagClick: (tag: string) => void;
+  onDragStartCard: (taskId: string) => void;
+  onDragEndCard: () => void;
+  onDragOverCard: (
+    event: DragEvent<HTMLElement>,
+    task: Task,
+    position: 'before' | 'after',
+  ) => void;
+  onDragLeaveCard: (event: DragEvent<HTMLElement>, taskId: string) => void;
+  onDropCard: (
+    event: DragEvent<HTMLElement>,
+    task: Task,
+    position: 'before' | 'after',
+  ) => void;
+}
+
+function WeekTaskCard({
+  task,
+  allTasks,
+  columnDate,
+  draggedTaskId,
+  activeDrop,
+  onOpen,
+  onToggle,
+  onTagClick,
+  onDragStartCard,
+  onDragEndCard,
+  onDragOverCard,
+  onDragLeaveCard,
+  onDropCard,
+}: WeekTaskCardProps) {
+  const openSubtasks = getOpenSubtasks(allTasks, task.id);
+  const visibleTags = task.tags.slice(0, MAX_VISIBLE_TAGS);
+  const hiddenTagCount = task.tags.length - visibleTags.length;
+  const isDragging = draggedTaskId === task.id;
+
+  function handleDragStart(event: DragEvent<HTMLElement>) {
+    event.stopPropagation();
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', task.id);
+    const card = event.currentTarget.closest('[data-drag-row]');
+    if (card) event.dataTransfer.setDragImage(card, 20, 16);
+    onDragStartCard(task.id);
+  }
+
+  function dropPosition(event: DragEvent<HTMLElement>): 'before' | 'after' {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    if (!draggedTaskId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (draggedTaskId === task.id) {
+      event.dataTransfer.dropEffect = 'none';
+      return;
+    }
+    event.dataTransfer.dropEffect = 'move';
+    onDragOverCard(event, task, dropPosition(event));
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    onDragLeaveCard(event, task.id);
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    if (!draggedTaskId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (draggedTaskId === task.id) return;
+    onDropCard(event, task, dropPosition(event));
+  }
+
+  return (
+    <article
+      draggable
+      data-testid="week-task-card"
+      data-task-id={task.id}
+      data-due-date={columnDate}
+      data-status={task.status}
+      data-completed="false"
+      data-dragging={isDragging ? 'true' : undefined}
+      data-drag-row
+      onDragStart={handleDragStart}
+      onDragEnd={onDragEndCard}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      onClick={() => onOpen(task)}
+      className={cn(
+        'group/card relative cursor-pointer rounded-lg border border-line bg-canvas p-1.5 shadow-soft transition-[border-color,box-shadow,opacity] hover:border-line-strong hover:shadow-card',
+        isDragging && 'opacity-45',
+        activeDrop && 'border-accent/40',
+      )}
+    >
+      {activeDrop === 'before' && (
+        <span
+          data-testid="drop-indicator"
+          data-drop-position="before"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 -top-1.5 h-0.5 rounded-full bg-accent"
+        />
+      )}
+      {activeDrop === 'after' && (
+        <span
+          data-testid="drop-indicator"
+          data-drop-position="after"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 -bottom-1.5 h-0.5 rounded-full bg-accent"
+        />
+      )}
+
+      <div className="flex items-start gap-1.5">
+        <TaskStatusButton
+          small
+          status={task.status}
+          taskTitle={task.title}
+          onToggle={() => onToggle(task)}
+        />
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpen(task);
+          }}
+          title={task.title}
+          className={cn(
+            'line-clamp-2 min-w-0 flex-1 text-left text-[12px] leading-[16px] font-medium break-words outline-none',
+            task.status === 'done' ? 'text-faint line-through' : 'text-ink',
+          )}
+          data-testid="task-title"
+        >
+          {task.title}
+        </button>
+      </div>
+
+      <button
+        type="button"
+        draggable
+        tabIndex={-1}
+        aria-label={`Drag to move "${task.title}"`}
+        title="Drag to move to another day"
+        data-testid="drag-handle"
+        data-task-id={task.id}
+        onDragStart={handleDragStart}
+        onDragEnd={onDragEndCard}
+        onClick={(event) => event.stopPropagation()}
+        className="absolute top-1 right-1 hidden h-5 w-5 cursor-grab items-center justify-center rounded border-0 bg-canvas/95 p-0 text-faint opacity-0 shadow-soft transition-opacity hover:bg-hover hover:text-muted focus-visible:opacity-100 active:cursor-grabbing group-hover/card:opacity-100 md:inline-flex max-md:opacity-100"
+      >
+        <GripVertical size={13} aria-hidden="true" />
+      </button>
+
+      {visibleTags.length > 0 && (
+        <div
+          className="mt-1.5 ml-[23px] flex flex-wrap items-center gap-1"
+          data-testid="task-tags"
+        >
+          {visibleTags.map((tag) => (
+            <TagPill key={tag} tag={tag} onClick={() => onTagClick(tag)} />
+          ))}
+          {hiddenTagCount > 0 && (
+            <span
+              className="text-[10px] font-medium text-faint"
+              title={task.tags
+                .slice(MAX_VISIBLE_TAGS)
+                .map((tag) => `#${tag}`)
+                .join(' ')}
+            >
+              +{hiddenTagCount}
+            </span>
+          )}
+        </div>
+      )}
+
+      {openSubtasks.length > 0 && (
+        <ul
+          className="mt-2 ml-[23px] space-y-1"
+          aria-label={`Open subtasks for ${task.title}`}
+        >
+          {openSubtasks.map((subtask) => (
+            <WeekSubtaskItem
+              key={subtask.id}
+              task={subtask}
+              allTasks={allTasks}
+              onOpen={onOpen}
+              onToggle={onToggle}
+            />
+          ))}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+export function WeekBoard({
+  data,
+  today,
+  onOpenTask,
+  onToggleTask,
+  onTagClick,
+  onMoveTask,
+  onMoveTaskToDate,
+}: WeekBoardProps) {
+  const weekDates = useMemo(() => getNextDays(today, 3), [today]);
+  const weekTasks = useMemo(
+    () => getTasksForView(data, { kind: 'week' }, today),
+    [data, today],
+  );
+  const tasksByDate = useMemo(() => {
+    const grouped = new Map<string, Task[]>(weekDates.map((date) => [date, []]));
+    for (const task of weekTasks) {
+      if (!task.dueDate) continue;
+      grouped.get(task.dueDate)?.push(task);
+    }
+    return grouped;
+  }, [weekDates, weekTasks]);
+
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<WeekDropTarget>(null);
+
+  const handleDragStartCard = useCallback((taskId: string) => {
+    setDraggedTaskId(taskId);
+    setDropTarget(null);
+  }, []);
+
+  const handleDragEndCard = useCallback(() => {
+    setDraggedTaskId(null);
+    setDropTarget(null);
+  }, []);
+
+  const handleDragOverCard = useCallback(
+    (_event: DragEvent<HTMLElement>, task: Task, position: 'before' | 'after') => {
+      if (draggedTaskId === task.id) return;
+      setDropTarget((current) =>
+        current?.kind === 'card' &&
+        current.taskId === task.id &&
+        current.position === position
+          ? current
+          : { kind: 'card', taskId: task.id, position },
+      );
+    },
+    [draggedTaskId],
+  );
+
+  const handleDragLeaveCard = useCallback(
+    (event: DragEvent<HTMLElement>, taskId: string) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+      setDropTarget((current) =>
+        current?.kind === 'card' && current.taskId === taskId ? null : current,
+      );
+    },
+    [],
+  );
+
+  const handleDropCard = useCallback(
+    (event: DragEvent<HTMLElement>, task: Task, position: 'before' | 'after') => {
+      if (!draggedTaskId || draggedTaskId === task.id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setDraggedTaskId(null);
+      setDropTarget(null);
+      const source = data.tasks.find((entry) => entry.id === draggedTaskId);
+      if (!source || source.parentId !== null) return;
+      const columnDate = task.dueDate;
+      if (!columnDate) return;
+      if (source.dueDate === columnDate) {
+        onMoveTask(draggedTaskId, task.id, position);
+      } else {
+        onMoveTaskToDate(draggedTaskId, columnDate, task.id, position);
+      }
+    },
+    [data.tasks, draggedTaskId, onMoveTask, onMoveTaskToDate],
+  );
+
+  function handleColumnDragOver(event: DragEvent<HTMLElement>, date: string) {
+    if (!draggedTaskId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDropTarget((current) =>
+      current?.kind === 'column' && current.date === date
+        ? current
+        : { kind: 'column', date },
+    );
+  }
+
+  function handleColumnDragLeave(event: DragEvent<HTMLElement>, date: string) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDropTarget((current) =>
+      current?.kind === 'column' && current.date === date ? null : current,
+    );
+  }
+
+  function handleColumnDrop(event: DragEvent<HTMLElement>, date: string) {
+    if (!draggedTaskId) return;
+    event.preventDefault();
+    const taskId = draggedTaskId;
+    setDraggedTaskId(null);
+    setDropTarget(null);
+    const source = data.tasks.find((entry) => entry.id === taskId);
+    if (!source || source.parentId !== null) return;
+    onMoveTaskToDate(taskId, date, null, 'after');
+  }
+
+  return (
+    <div
+      className="snap-x snap-mandatory overflow-x-auto overscroll-x-contain pb-2 md:overflow-visible"
+      data-testid="week-view"
+    >
+      <div className="flex snap-x snap-mandatory gap-2 sm:grid sm:grid-cols-3">
+        {weekDates.map((date) => {
+          const columnTasks = tasksByDate.get(date) ?? [];
+          const isToday = date === today;
+          const isColumnDrop =
+            dropTarget?.kind === 'column' && dropTarget.date === date;
+
+          return (
+            <section
+              key={date}
+              aria-label={formatWeekdayDate(date)}
+              data-testid="week-day-column"
+              data-date={date}
+              data-today={isToday ? 'true' : undefined}
+              onDragOver={(event) => handleColumnDragOver(event, date)}
+              onDragLeave={(event) => handleColumnDragLeave(event, date)}
+              onDrop={(event) => handleColumnDrop(event, date)}
+              className={cn(
+                'flex min-h-[440px] w-full min-w-full shrink-0 snap-start snap-always flex-col rounded-xl border p-1 transition-colors sm:w-auto sm:min-w-0 sm:shrink',
+                isToday
+                  ? 'border-accent/25 bg-accent-softer/70'
+                  : 'border-line bg-sidebar/70',
+                isColumnDrop && 'border-accent/50 bg-accent-soft ring-2 ring-accent/25',
+              )}
+            >
+              <header className="mb-2 flex items-center justify-between gap-1 px-0.5 pt-0.5">
+                <h2
+                  className={cn(
+                    'flex min-w-0 items-center gap-1 text-[12px] font-semibold',
+                    isToday ? 'text-accent' : 'text-muted',
+                  )}
+                >
+                  <span className="sr-only">{formatWeekdayDate(date)}</span>
+                  <span
+                    aria-hidden="true"
+                    className="text-[10.5px] font-semibold tracking-[0.04em] uppercase"
+                  >
+                    {formatWeekdayShort(date)}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1 text-[12px] font-semibold tabular-nums',
+                      isToday ? 'bg-accent text-white' : 'text-ink',
+                    )}
+                  >
+                    {formatDayNumber(date)}
+                  </span>
+                </h2>
+                {isToday && (
+                  <span className="shrink-0 text-[9.5px] font-semibold tracking-[0.04em] text-accent uppercase">
+                    Today
+                  </span>
+                )}
+              </header>
+
+              <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+                {columnTasks.map((task) => {
+                  const activeDrop =
+                    dropTarget?.kind === 'card' && dropTarget.taskId === task.id
+                      ? dropTarget.position
+                      : null;
+                  return (
+                    <WeekTaskCard
+                      key={task.id}
+                      task={task}
+                      allTasks={data.tasks}
+                      columnDate={date}
+                      draggedTaskId={draggedTaskId}
+                      activeDrop={activeDrop}
+                      onOpen={onOpenTask}
+                      onToggle={onToggleTask}
+                      onTagClick={onTagClick}
+                      onDragStartCard={handleDragStartCard}
+                      onDragEndCard={handleDragEndCard}
+                      onDragOverCard={handleDragOverCard}
+                      onDragLeaveCard={handleDragLeaveCard}
+                      onDropCard={handleDropCard}
+                    />
+                  );
+                })}
+                {columnTasks.length === 0 && draggedTaskId && (
+                  <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-line-strong px-1 text-center text-[10.5px] leading-4 text-faint">
+                    Drop here
+                  </div>
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

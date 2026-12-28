@@ -2,6 +2,7 @@ import {
   CalendarDays,
   CalendarRange,
   CircleCheck,
+  Columns3,
   Inbox,
   Plus,
   Tag as TagIcon,
@@ -18,6 +19,7 @@ import type { AppData, Task, TaskDropPosition, View } from '../types';
 import { EmptyState } from './EmptyState';
 import { Kbd } from './Kbd';
 import { TaskRow, type TaskDropTarget } from './TaskRow';
+import { WeekBoard } from './WeekBoard';
 
 interface ViewHeaderProps {
   data: AppData;
@@ -59,6 +61,15 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
         icon: <CalendarDays size={17} aria-hidden="true" />,
       };
     }
+    case 'week':
+      return {
+        title: 'Week',
+        subtitle:
+          tasks.length === 0
+            ? 'Nothing scheduled in the next 3 days'
+            : `${countLabel} in the next 3 days`,
+        icon: <Columns3 size={17} aria-hidden="true" />,
+      };
     case 'upcoming':
       return {
         title: 'Upcoming',
@@ -232,6 +243,12 @@ interface TaskViewContentProps {
   onTagClick: (tag: string) => void;
   onOpenQuickAdd: () => void;
   onMoveTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
+  onMoveTaskToDate: (
+    taskId: string,
+    dueDate: string,
+    targetId?: string | null,
+    position?: TaskDropPosition,
+  ) => void;
 }
 
 export function TaskViewContent({
@@ -246,6 +263,7 @@ export function TaskViewContent({
   onTagClick,
   onOpenQuickAdd,
   onMoveTask,
+  onMoveTaskToDate,
 }: TaskViewContentProps) {
   const tasks = getTasksForView(data, view, today);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -284,6 +302,20 @@ export function TaskViewContent({
     },
     [onMoveTask],
   );
+
+  if (view.kind === 'week') {
+    return (
+      <WeekBoard
+        data={data}
+        today={today}
+        onOpenTask={onOpenTask}
+        onToggleTask={onToggleTask}
+        onTagClick={onTagClick}
+        onMoveTask={onMoveTask}
+        onMoveTaskToDate={onMoveTaskToDate}
+      />
+    );
+  }
 
   const rowProps = {
     allTasks: data.tasks,

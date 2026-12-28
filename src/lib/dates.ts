@@ -123,6 +123,58 @@ export function formatWeekdayDate(date: string): string {
   }).format(asUtcDate(date));
 }
 
+/** Short weekday label used in compact calendars and the week board. */
+export function formatWeekdayShort(date: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    timeZone: 'UTC',
+  }).format(asUtcDate(date));
+}
+
+/** Day of the month for a YYYY-MM-DD date. */
+export function formatDayNumber(date: string): string {
+  const parts = parseDateParts(date);
+  if (!parts) throw new Error(`Invalid date: ${date}`);
+  return String(parts.day);
+}
+
+/** A forward-looking range of calendar dates starting at `date` (inclusive). */
+export function getNextDays(date: string, count: number): string[] {
+  if (!Number.isInteger(count) || count < 1) throw new Error('Invalid day count');
+  return Array.from({ length: count }, (_, index) => addDays(date, index));
+}
+
+/** The seven calendar dates (Sunday through Saturday) of the week containing `date`. */
+export function getWeekDates(date: string): string[] {
+  const parts = parseDateParts(date);
+  if (!parts) throw new Error(`Invalid date: ${date}`);
+  const weekday = new Date(
+    Date.UTC(parts.year, parts.month - 1, parts.day),
+  ).getUTCDay();
+  const start = addDays(date, -weekday);
+  return Array.from({ length: 7 }, (_, index) => addDays(start, index));
+}
+
+/** Compact range label for the week containing `date`, such as "Dec 28 – Jan 3". */
+export function formatWeekRange(date: string): string {
+  const week = getWeekDates(date);
+  const start = week[0] as string;
+  const end = week[6] as string;
+  const sameYear = start.slice(0, 4) === end.slice(0, 4);
+  const startLabel = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(asUtcDate(start));
+  const endLabel = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
+  }).format(asUtcDate(end));
+  return `${startLabel} – ${endLabel}`;
+}
+
 export function formatFullDate(date: string): string {
   return new Intl.DateTimeFormat('en-US', {
     weekday: 'long',

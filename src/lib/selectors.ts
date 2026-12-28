@@ -1,5 +1,5 @@
 import { LIMITS, MAX_SUBTASK_DEPTH } from './constants';
-import { isValidDateString } from './dates';
+import { getNextDays, isValidDateString } from './dates';
 import { isTaskDone, isTaskOpen } from './task-status';
 import { normalizeTagName } from './tags';
 import type { AppData, Task, View } from '../types';
@@ -57,6 +57,15 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
           (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
         )
         .sort(sortByDueThenOrder);
+    case 'week': {
+      const nextDays = new Set(getNextDays(today, 3));
+      return roots
+        .filter(
+          (task) =>
+            isTaskOpen(task) && task.dueDate !== null && nextDays.has(task.dueDate),
+        )
+        .sort(sortByDueThenOrder);
+    }
     case 'upcoming':
       return roots
         .filter((task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate > today)
@@ -104,6 +113,12 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
       return isTaskOpen(task);
     case 'today':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today;
+    case 'week':
+      return (
+        isTaskOpen(task) &&
+        task.dueDate !== null &&
+        getNextDays(today, 3).includes(task.dueDate)
+      );
     case 'upcoming':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate > today;
     case 'completed':

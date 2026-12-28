@@ -57,6 +57,95 @@ function cleanTitle(raw: string): string | null {
   return title.slice(0, LIMITS.taskTitle);
 }
 
+function sortRootSiblings(a: Task, b: Task): number {
+  if (a.order !== b.order) return b.order - a.order;
+  const created = a.createdAt.localeCompare(b.createdAt);
+  if (created !== 0) return created;
+  return a.id.localeCompare(b.id);
+}
+
+/** Applies a sibling reorder/nesting move and optionally updates the moved root's due date. */
+function buildMove(
+  previous: AppData,
+  taskId: string,
+  targetId: string,
+  position: TaskDropPosition,
+  dueDateOverride?: string,
+): { tasks: Task[]; snapshot: Task[] } | null {
+  if (!canMoveTask(previous.tasks, taskId, targetId, position)) return null;
+
+  const task = previous.tasks.find((entry) => entry.id === taskId);
+  const target = previous.tasks.find((entry) => entry.id === targetId);
+  if (!task || !target) return null;
+
+  const destinationParentId = position === 'inside' ? targetId : target.parentId;
+  const now = new Date().toISOString();
+  const movedTask: Task = {
+    ...task,
+    parentId: destinationParentId,
+    tags: destinationParentId === null ? task.tags : [],
+    dueDate:
+      destinationParentId === null
+        ? (dueDateOverride ?? task.dueDate)
+        : null,
+    updatedAt: now,
+  };
+
+  const destinationSiblings = previous.tasks
+    .filter((entry) => entry.parentId === destinationParentId && entry.id !== taskId)
+    .sort((a, b) => {
+      if (a.order !== b.order) {
+        // Root tasks sort highest first; subtasks sort lowest first.
+        return destinationParentId === null ? b.order - a.order : a.order - b.order;
+      }
+      const created = a.createdAt.localeCompare(b.createdAt);
+      if (created !== 0) return created;
+      return a.id.localeCompare(b.id);
+    });
+
+  let insertIndex = destinationSiblings.length;
+  if (position !== 'inside') {
+    const targetIndex = destinationSiblings.findIndex((entry) => entry.id === targetId);
+    if (targetIndex < 0) return null;
+    insertIndex = targetIndex + (position === 'after' ? 1 : 0);
+  }
+
+  const orderedSiblings = [
+    ...destinationSiblings.slice(0, insertIndex),
+    movedTask,
+    ...destinationSiblings.slice(insertIndex),
+  ];
+  const updates = new Map<string, Task>();
+  orderedSiblings.forEach((entry, index) => {
+    const order = destinationParentId === null ? orderedSiblings.length - index : index + 1;
+    if (entry.id === taskId) {
+      updates.set(entry.id, { ...movedTask, order });
+    } else if (entry.order !== order) {
+      updates.set(entry.id, { ...entry, order });
+    }
+  });
+
+  const snapshot: Task[] = [];
+  const tasks = previous.tasks.map((entry) => {
+    const updated = updates.get(entry.id);
+    if (
+      !updated ||
+      (updated.parentId === entry.parentId &&
+        updated.order === entry.order &&
+        updated.dueDate === entry.dueDate &&
+        updated.tags.length === entry.tags.length &&
+        updated.tags.every((tag, index) => tag === entry.tags[index]))
+    ) {
+      return entry;
+    }
+    snapshot.push(entry);
+    return updated;
+  });
+  if (snapshot.length === 0) return null;
+
+  return { tasks, snapshot };
+}
+
 export interface TaskContextValue {
   data: AppData;
   ready: boolean;
@@ -75,6 +164,16 @@ export interface TaskContextValue {
   restoreTasks(tasks: Task[]): boolean;
   /** Moves a task (with its subtree) before/after a sibling or inside a new parent. Returns the changed original tasks for Undo, or null when the move is invalid/no-op. */
   moveTask(taskId: string, targetId: string, position: TaskDropPosition): Task[] | null;
+  /**
+   * Moves a root task to a calendar date in the week board. When a target card is given the
+   * task is inserted before/after it; otherwise it lands at the bottom of the day column.
+   */
+  moveTaskToDate(
+    taskId: string,
+    dueDate: string,
+    targetId?: string | null,
+    position?: TaskDropPosition,
+  ): Task[] | null;
   /** Restores hierarchy/order/root fields from a move snapshot without overwriting unrelated edits. */
   restoreTaskPlacements(snapshot: Task[]): boolean;
   replaceData(data: AppData): void;
@@ -426,76 +525,69 @@ export function TaskProvider({
   const moveTask = useCallback(
     (taskId: string, targetId: string, position: TaskDropPosition): Task[] | null => {
       const previous = dataRef.current;
-      if (!canMoveTask(previous.tasks, taskId, targetId, position)) return null;
+      const result = buildMove(previous, taskId, targetId, position);
+      if (!result) return null;
+      mutate(() => ({ ...previous, tasks: result.tasks }));
+      return result.snapshot;
+    },
+    [mutate],
+  );
 
+  const moveTaskToDate = useCallback(
+    (
+      taskId: string,
+      dueDate: string,
+      targetId: string | null = null,
+      position: TaskDropPosition = 'after',
+    ): Task[] | null => {
+      if (!isValidDateString(dueDate)) return null;
+      const previous = dataRef.current;
       const task = previous.tasks.find((entry) => entry.id === taskId);
-      const target = previous.tasks.find((entry) => entry.id === targetId);
-      if (!task || !target) return null;
+      if (!task || task.parentId !== null || task.status === 'done') return null;
 
-      const destinationParentId = position === 'inside' ? targetId : target.parentId;
-      const now = new Date().toISOString();
-      const movedTask: Task = {
-        ...task,
-        parentId: destinationParentId,
-        tags: destinationParentId === null ? task.tags : [],
-        dueDate: destinationParentId === null ? task.dueDate : null,
-        updatedAt: now,
-      };
-
-      const destinationSiblings = previous.tasks
-        .filter((entry) => entry.parentId === destinationParentId && entry.id !== taskId)
-        .sort((a, b) => {
-          if (a.order !== b.order) {
-            // Root tasks sort highest first; subtasks sort lowest first.
-            return destinationParentId === null ? b.order - a.order : a.order - b.order;
-          }
-          const created = a.createdAt.localeCompare(b.createdAt);
-          if (created !== 0) return created;
-          return a.id.localeCompare(b.id);
-        });
-
-      let insertIndex = destinationSiblings.length;
-      if (position !== 'inside') {
-        const targetIndex = destinationSiblings.findIndex((entry) => entry.id === targetId);
-        if (targetIndex < 0) return null;
-        insertIndex = targetIndex + (position === 'after' ? 1 : 0);
+      if (targetId !== null) {
+        const target = previous.tasks.find((entry) => entry.id === targetId);
+        if (
+          !target ||
+          target.id === taskId ||
+          target.parentId !== null ||
+          target.status === 'done'
+        ) {
+          return null;
+        }
+        const dropPosition = position === 'inside' ? 'after' : position;
+        const result = buildMove(previous, taskId, targetId, dropPosition, dueDate);
+        if (!result) return null;
+        mutate(() => ({ ...previous, tasks: result.tasks }));
+        return result.snapshot;
       }
 
-      const orderedSiblings = [
-        ...destinationSiblings.slice(0, insertIndex),
-        movedTask,
-        ...destinationSiblings.slice(insertIndex),
-      ];
-      const updates = new Map<string, Task>();
-      orderedSiblings.forEach((entry, index) => {
-        const order = destinationParentId === null ? orderedSiblings.length - index : index + 1;
-        if (entry.id === taskId) {
-          updates.set(entry.id, { ...movedTask, order });
-        } else if (entry.order !== order) {
-          updates.set(entry.id, { ...entry, order });
-        }
-      });
+      const dayRoots = previous.tasks
+        .filter(
+          (entry) =>
+            entry.parentId === null &&
+            entry.status !== 'done' &&
+            entry.dueDate === dueDate &&
+            entry.id !== taskId,
+        )
+        .sort(sortRootSiblings);
+      const lastRoot = dayRoots[dayRoots.length - 1];
 
-      const snapshot: Task[] = [];
-      const tasks = previous.tasks.map((entry) => {
-        const updated = updates.get(entry.id);
-        if (
-          !updated ||
-          (updated.parentId === entry.parentId &&
-            updated.order === entry.order &&
-            updated.dueDate === entry.dueDate &&
-            updated.tags.length === entry.tags.length &&
-            updated.tags.every((tag, index) => tag === entry.tags[index]))
-        ) {
-          return entry;
-        }
-        snapshot.push(entry);
-        return updated;
-      });
-      if (snapshot.length === 0) return null;
+      if (lastRoot) {
+        const result = buildMove(previous, taskId, lastRoot.id, 'after', dueDate);
+        if (!result) return null;
+        mutate(() => ({ ...previous, tasks: result.tasks }));
+        return result.snapshot;
+      }
 
-      mutate(() => ({ ...previous, tasks }));
-      return snapshot;
+      if (task.dueDate === dueDate) return null;
+      const now = new Date().toISOString();
+      const updated: Task = { ...task, dueDate, updatedAt: now };
+      mutate((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((entry) => (entry.id === taskId ? updated : entry)),
+      }));
+      return [task];
     },
     [mutate],
   );
@@ -562,6 +654,7 @@ export function TaskProvider({
       deleteTask,
       restoreTasks,
       moveTask,
+      moveTaskToDate,
       restoreTaskPlacements,
       replaceData,
     }),
@@ -574,6 +667,7 @@ export function TaskProvider({
       dismissStorageWarning,
       flushPersistence,
       moveTask,
+      moveTaskToDate,
       ready,
       replaceData,
       restoreTaskPlacements,

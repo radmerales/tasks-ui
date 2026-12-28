@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheck,
+  Columns3,
   Command as CommandIcon,
   Download,
   Inbox,
@@ -313,6 +314,15 @@ export function SidebarContent({
               count={todayCount}
               onClick={() => go({ kind: 'today' })}
               testId="nav-today"
+            />
+          </li>
+          <li>
+            <NavRow
+              active={isViewActive(view, { kind: 'week' })}
+              icon={<Columns3 size={17} />}
+              label="Week"
+              onClick={() => go({ kind: 'week' })}
+              testId="nav-week"
             />
           </li>
           <li>

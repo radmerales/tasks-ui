@@ -6,6 +6,8 @@ export function viewToHash(view: View): string {
       return '#/inbox';
     case 'today':
       return '#/today';
+    case 'week':
+      return '#/week';
     case 'upcoming':
       return '#/upcoming';
     case 'completed':
@@ -23,6 +25,8 @@ export function parseHash(hash: string): View {
   switch (segment) {
     case 'today':
       return value ? { kind: 'inbox' } : { kind: 'today' };
+    case 'week':
+      return value ? { kind: 'inbox' } : { kind: 'week' };
     case 'upcoming':
       return value ? { kind: 'inbox' } : { kind: 'upcoming' };
     case 'completed':
