@@ -43,7 +43,7 @@ import { getSubtreeTasks } from './lib/hierarchy';
 import { taskMatchesView } from './lib/selectors';
 import { useTasks } from './lib/store';
 import { summarizeTags } from './lib/tags';
-import { nextTaskStatus } from './lib/task-status';
+import { nextTaskStatus, previousTaskStatus } from './lib/task-status';
 import { useToast } from './lib/toast';
 import { useToday } from './lib/useToday';
 import type { AppData, Task, TaskDropPosition, View } from './types';
@@ -185,10 +185,10 @@ export default function App() {
   }, []);
 
   const handleToggleTask = useCallback(
-    (task: Task) => {
+    (task: Task, reverse = false) => {
       // Snapshot the whole affected subtree so Undo restores exact statuses at every level.
       const snapshot = getSubtreeTasks(data.tasks, task.id);
-      const nextStatus = nextTaskStatus(task.status);
+      const nextStatus = reverse ? previousTaskStatus(task.status) : nextTaskStatus(task.status);
       const updated = setTaskStatus(task.id, nextStatus);
 
       if (nextStatus === 'done' && updated) {

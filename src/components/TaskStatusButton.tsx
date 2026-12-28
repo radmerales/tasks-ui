@@ -1,12 +1,12 @@
 import { Check } from 'lucide-react';
 import { cn } from '../lib/cn';
-import { statusActionLabel, statusLabel } from '../lib/task-status';
+import { statusActionLabel, statusLabel, statusPreviousActionLabel } from '../lib/task-status';
 import type { TaskStatus } from '../types';
 
 interface TaskStatusButtonProps {
   status: TaskStatus;
   taskTitle: string;
-  onToggle: () => void;
+  onToggle: (reverse?: boolean) => void;
   disabled?: boolean;
   small?: boolean;
   testId?: string;
@@ -29,16 +29,17 @@ export function TaskStatusButton({
   const isDone = status === 'done';
   const isDoing = status === 'doing';
   const nextLabel = statusActionLabel(status);
+  const previousLabel = statusPreviousActionLabel(status);
 
   return (
     <button
       type="button"
       aria-label={`Mark "${taskTitle}" as ${nextLabel}`}
-      title={`${statusLabel(status)} — click to mark as ${nextLabel}`}
+      title={`${statusLabel(status)} — click to mark as ${nextLabel}; Ctrl-click to mark as ${previousLabel}`}
       disabled={disabled}
       onClick={(event) => {
         event.stopPropagation();
-        onToggle();
+        onToggle(event.ctrlKey || event.metaKey);
       }}
       data-testid={testId}
       data-status={status}
