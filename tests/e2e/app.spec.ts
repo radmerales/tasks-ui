@@ -1106,7 +1106,9 @@ test.describe('Tasks UI', () => {
     const datePopover = page.locator('[data-radix-popper-content-wrapper]');
     await expect(datePopover).toBeVisible();
     await datePopover.getByRole('button', { name: 'Tomorrow' }).click();
-    await expect(page.getByRole('button', { name: /Due Tomorrow/ })).toBeVisible();
+    await expect(
+      page.getByTestId('quick-add').getByRole('button', { name: /Due Tomorrow/ }),
+    ).toBeVisible();
 
     await input.fill('Send status update #Work ');
     await page.keyboard.press('Enter');
