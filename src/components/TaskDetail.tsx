@@ -227,27 +227,41 @@ export function TaskDetail({
                 <label htmlFor="detail-title" className="field-label">
                   Title
                 </label>
-                <input
-                  ref={titleRef}
-                  id="detail-title"
-                  autoFocus={initialFocus === 'title'}
-                  value={title}
-                  onChange={(event) => {
-                    setTitle(event.target.value);
-                    if (titleError) setTitleError(null);
-                  }}
-                  maxLength={LIMITS.taskTitle}
-                  className="text-field text-[15px] font-medium"
-                  placeholder={isSubtask ? 'What needs to be done for this step?' : 'What needs to be done?'}
-                  aria-invalid={titleError ? 'true' : undefined}
-                  aria-describedby={titleError ? 'detail-title-error' : undefined}
-                  autoComplete="off"
-                />
-                {titleError && (
-                  <p id="detail-title-error" role="alert" className="mt-1.5 text-xs text-danger">
-                    {titleError}
-                  </p>
-                )}
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <input
+                      ref={titleRef}
+                      id="detail-title"
+                      autoFocus={initialFocus === 'title'}
+                      value={title}
+                      onChange={(event) => {
+                        setTitle(event.target.value);
+                        if (titleError) setTitleError(null);
+                      }}
+                      maxLength={LIMITS.taskTitle}
+                      className="text-field text-[15px] font-medium"
+                      placeholder={isSubtask ? 'What needs to be done for this step?' : 'What needs to be done?'}
+                      aria-invalid={titleError ? 'true' : undefined}
+                      aria-describedby={titleError ? 'detail-title-error' : undefined}
+                      autoComplete="off"
+                    />
+                    {titleError && (
+                      <p id="detail-title-error" role="alert" className="mt-1.5 text-xs text-danger">
+                        {titleError}
+                      </p>
+                    )}
+                  </div>
+                  {!isSubtask && parsedTags.tags.length > 0 && (
+                    <div
+                      className="flex max-w-[45%] flex-wrap items-center gap-1.5 pt-2"
+                      aria-label="Tag preview"
+                    >
+                      {parsedTags.tags.map((tag) => (
+                        <TagPill key={tag} tag={tag} />
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div>
@@ -338,13 +352,6 @@ export function TaskDetail({
                       <code className="rounded bg-hover px-1 font-sans text-[11px]">#work</code>{' '}
                       creates the tag <span className="font-medium text-ink">#work</span>.
                     </p>
-                  )}
-                  {parsedTags.tags.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Tag preview">
-                      {parsedTags.tags.map((tag) => (
-                        <TagPill key={tag} tag={tag} />
-                      ))}
-                    </div>
                   )}
                 </div>
               )}
