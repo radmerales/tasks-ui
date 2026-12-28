@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { cn } from '../lib/cn';
 import { LIMITS } from '../lib/constants';
-import { addDays, formatDueLabel, formatWeekdayDate, isValidDateString } from '../lib/dates';
+import { addDays, formatDueLabel, formatWeekdayDate } from '../lib/dates';
 import {
   collectTagSuggestions,
   consumePlainTextValue,
@@ -36,6 +36,7 @@ import {
 } from '../lib/quick-add';
 import { useTasks } from '../lib/store';
 import type { Task, View } from '../types';
+import { DatePickerContent } from './DatePickerContent';
 import { Kbd } from './Kbd';
 import { TagPill } from './TagPill';
 
@@ -574,67 +575,12 @@ export function QuickAdd({
                 <span>{dueLabel}</span>
               </button>
             </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                className="popover-content w-[272px]"
-                data-quick-add-popover="true"
-                sideOffset={6}
-                align="start"
-                collisionPadding={12}
-              >
-                <p className="mb-2 px-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">
-                  Due date
-                </p>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      ['Today', today],
-                      ['Tomorrow', addDays(today, 1)],
-                      ['Next week', addDays(today, 7)],
-                    ] as const
-                  ).map(([label, value]) => (
-                    <Popover.Close asChild key={label}>
-                      <button
-                        type="button"
-                        onClick={() => setDueDate(value)}
-                        className={cn(
-                          'rounded-lg border px-1.5 py-2 text-xs font-medium whitespace-nowrap transition-colors',
-                          dueDate === value
-                            ? 'border-accent/40 bg-accent-softer text-accent'
-                            : 'border-line bg-canvas text-ink hover:bg-hover',
-                        )}
-                      >
-                        {label}
-                      </button>
-                    </Popover.Close>
-                  ))}
-                </div>
-                <label className="mt-3 block">
-                  <span className="mb-1 block text-[11px] font-medium text-muted">Pick a date</span>
-                  <input
-                    type="date"
-                    value={dueDate ?? ''}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setDueDate(isValidDateString(value) ? value : null);
-                    }}
-                    className="text-field px-2.5 py-1.5 text-[13px]"
-                  />
-                </label>
-                {dueDate && (
-                  <Popover.Close asChild>
-                    <button
-                      type="button"
-                      onClick={() => setDueDate(null)}
-                      className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
-                    >
-                      <X size={13} aria-hidden="true" />
-                      Clear due date
-                    </button>
-                  </Popover.Close>
-                )}
-              </Popover.Content>
-            </Popover.Portal>
+            <DatePickerContent
+              value={dueDate}
+              today={today}
+              onChange={setDueDate}
+              quickAdd
+            />
           </Popover.Root>
 
           <div className="ml-auto flex items-center gap-2">

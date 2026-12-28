@@ -31,6 +31,16 @@ function parseDateParts(value: string): DateParts | null {
   return { year, month, day };
 }
 
+/** Opens the browser's native date picker when the input is available. */
+export function openNativeDatePicker(input: HTMLInputElement) {
+  if (typeof input.showPicker !== 'function') return;
+  try {
+    input.showPicker();
+  } catch {
+    // Ignore picker failures (unsupported context, already open, etc.).
+  }
+}
+
 /** Returns a local calendar date in YYYY-MM-DD form. */
 export function formatLocalDate(date: Date): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;

@@ -1,4 +1,5 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import * as Popover from '@radix-ui/react-popover';
 import {
   AlignLeft,
   CalendarDays,
@@ -15,8 +16,10 @@ import type { DragEvent } from 'react';
 import { cn } from '../lib/cn';
 import { formatDueLabel } from '../lib/dates';
 import { canMoveTask, getOpenSubtasks } from '../lib/hierarchy';
+import { useTasks } from '../lib/store';
 import { statusMenuLabel } from '../lib/task-status';
 import type { Task, TaskDropPosition } from '../types';
+import { DatePickerContent } from './DatePickerContent';
 import { TagPill } from './TagPill';
 import { TaskStatusButton } from './TaskStatusButton';
 
@@ -305,6 +308,7 @@ export function TaskRow({
   onDragCancel,
   onDropTask,
 }: TaskRowProps) {
+  const { updateTask } = useTasks();
   const isDone = task.status === 'done';
   const overdue = !isDone && task.dueDate !== null && task.dueDate < today;
   const dueToday = !isDone && task.dueDate === today;
@@ -404,24 +408,36 @@ export function TaskRow({
           data-testid="task-content"
         >
           {task.dueDate !== null && (
-            <span
-              className={cn(
-                'inline-flex shrink-0 items-center gap-1 text-xs leading-4 font-medium',
-                isDone
-                  ? 'text-faint'
-                  : overdue
-                    ? 'text-danger'
-                    : dueToday
-                      ? 'text-today'
-                      : upcoming
-                        ? 'text-upcoming'
-                        : 'text-muted',
-              )}
-              data-testid="task-due-date"
-            >
-              <CalendarDays size={12} aria-hidden="true" />
-              {formatDueLabel(task.dueDate, today)}
-            </span>
+            <Popover.Root>
+              <Popover.Trigger asChild>
+                <button
+                  type="button"
+                  onClick={(event) => event.stopPropagation()}
+                  className={cn(
+                    'inline-flex shrink-0 items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-xs leading-4 font-medium transition-colors hover:text-ink',
+                    isDone
+                      ? 'text-faint'
+                      : overdue
+                        ? 'text-danger'
+                        : dueToday
+                          ? 'text-today'
+                          : upcoming
+                            ? 'text-upcoming'
+                            : 'text-muted',
+                  )}
+                  aria-label={`Due ${formatDueLabel(task.dueDate, today)}. Change due date`}
+                  data-testid="task-due-date"
+                >
+                  <CalendarDays size={12} aria-hidden="true" />
+                  {formatDueLabel(task.dueDate, today)}
+                </button>
+              </Popover.Trigger>
+              <DatePickerContent
+                value={task.dueDate}
+                today={today}
+                onChange={(dueDate) => updateTask(task.id, { dueDate })}
+              />
+            </Popover.Root>
           )}
 
           <button

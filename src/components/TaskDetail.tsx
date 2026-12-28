@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ChevronRight, ListTree, Plus, Tag as TagIcon, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
-import { isValidDateString } from '../lib/dates';
+import { isValidDateString, openNativeDatePicker } from '../lib/dates';
 import { getDirectChildren, getTaskDepth } from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
 import { parseTagInput } from '../lib/tags';
@@ -295,7 +295,8 @@ export function TaskDetail({
                       type="date"
                       value={dueDate}
                       onChange={(event) => setDueDate(event.target.value)}
-                      className="text-field w-full pr-14"
+                      onClick={(event) => openNativeDatePicker(event.currentTarget)}
+                      className="text-field date-field w-full pr-10"
                     />
                     {dueDate && (
                       <button
@@ -304,7 +305,7 @@ export function TaskDetail({
                           setDueDate('');
                           dueInputRef.current?.focus();
                         }}
-                        className="absolute top-1/2 right-9 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
+                        className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
                         aria-label="Clear due date"
                         title="Clear due date"
                         data-testid="clear-due-date"
