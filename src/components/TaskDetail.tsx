@@ -3,7 +3,7 @@ import { ChevronRight, ListTree, Plus, Tag as TagIcon, Trash2, X } from 'lucide-
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
-import { getDirectChildren, getSubtaskProgress, getTaskDepth } from '../lib/hierarchy';
+import { getDirectChildren, getTaskDepth } from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
 import { parseTagInput } from '../lib/tags';
 import type { Task } from '../types';
@@ -12,7 +12,7 @@ import { TaskStatusButton } from './TaskStatusButton';
 
 interface TaskDetailProps {
   task: Task;
-  /** All tasks, used to render nested child tasks and their progress. */
+  /** All tasks, used to render nested child tasks. */
   tasks: Task[];
   /** Which field receives focus when the pop-up opens. */
   initialFocus?: 'title' | 'subtask';
@@ -39,7 +39,6 @@ export function TaskDetail({
   const isDone = task.status === 'done';
   const parentTask = task.parentId ? (tasks.find((entry) => entry.id === task.parentId) ?? null) : null;
   const childTasks = getDirectChildren(tasks, task.id);
-  const childProgress = getSubtaskProgress(tasks, task.id);
   const taskDepth = getTaskDepth(tasks, task.id);
   const canAddNested = !isDone && taskDepth < MAX_SUBTASK_DEPTH;
 
@@ -355,14 +354,6 @@ export function TaskDetail({
                   <h3 id="subtasks-heading" className="text-xs font-semibold text-muted">
                     Subtasks
                   </h3>
-                  {childProgress.total > 0 && (
-                    <span
-                      className="text-xs font-medium text-faint tabular-nums"
-                      data-testid="detail-subtask-progress"
-                    >
-                      {childProgress.completed}/{childProgress.total} done
-                    </span>
-                  )}
                 </div>
 
                 {childTasks.length === 0 && !isDone && (
@@ -376,7 +367,6 @@ export function TaskDetail({
                 {childTasks.length > 0 && (
                   <ul className="mb-2.5 space-y-0.5" aria-label="Subtasks">
                     {childTasks.map((child) => {
-                      const childNested = getSubtaskProgress(tasks, child.id);
                       return (
                         <li
                           key={child.id}
@@ -401,15 +391,6 @@ export function TaskDetail({
                           >
                             {child.title}
                           </button>
-                          {childNested.total > 0 && (
-                            <span
-                              className="shrink-0 text-[11px] font-medium text-faint tabular-nums"
-                              title={`${childNested.completed} of ${childNested.total} nested subtasks completed`}
-                              data-testid="detail-nested-progress"
-                            >
-                              {childNested.completed}/{childNested.total}
-                            </span>
-                          )}
                           <ChevronRight
                             size={14}
                             className="shrink-0 text-faint opacity-70"

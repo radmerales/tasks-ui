@@ -5,7 +5,6 @@ import {
   Check,
   GripVertical,
   ListPlus,
-  ListTree,
   MoreHorizontal,
   Pencil,
   Play,
@@ -15,11 +14,7 @@ import {
 import type { DragEvent } from 'react';
 import { cn } from '../lib/cn';
 import { formatDueLabel } from '../lib/dates';
-import {
-  canMoveTask,
-  getOpenSubtasks,
-  getSubtaskProgress,
-} from '../lib/hierarchy';
+import { canMoveTask, getOpenSubtasks } from '../lib/hierarchy';
 import { statusMenuLabel } from '../lib/task-status';
 import type { Task, TaskDropPosition } from '../types';
 import { TagPill } from './TagPill';
@@ -134,7 +129,6 @@ function SubtaskItem({
   onDragCancel,
   onDropTask,
 }: SubtaskItemProps) {
-  const nestedProgress = getSubtaskProgress(allTasks, task.id);
   const children = getOpenSubtasks(allTasks, task.id);
   const hasDescription = task.description.trim().length > 0;
   const activeDrop = dropTarget?.taskId === task.id ? dropTarget.position : null;
@@ -242,24 +236,12 @@ function SubtaskItem({
           >
             {task.title}
           </button>
-          {(hasDescription || nestedProgress.total > 0) && (
+          {hasDescription && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs leading-4">
-              {hasDescription && (
-                <span className="inline-flex items-center text-faint" title="Has a description">
-                  <AlignLeft size={12} aria-hidden="true" />
-                  <span className="sr-only">Has a description</span>
-                </span>
-              )}
-              {nestedProgress.total > 0 && (
-                <span
-                  className="inline-flex items-center gap-1 font-medium text-muted"
-                  title={`${nestedProgress.completed} of ${nestedProgress.total} subtasks completed`}
-                  data-testid="nested-subtask-progress"
-                >
-                  <ListTree size={12} aria-hidden="true" />
-                  {nestedProgress.completed}/{nestedProgress.total}
-                </span>
-              )}
+              <span className="inline-flex items-center text-faint" title="Has a description">
+                <AlignLeft size={12} aria-hidden="true" />
+                <span className="sr-only">Has a description</span>
+              </span>
             </div>
           )}
         </div>
@@ -332,13 +314,11 @@ export function TaskRow({
 
   const visibleTags = task.tags.slice(0, MAX_VISIBLE_TAGS);
   const hiddenTagCount = task.tags.length - visibleTags.length;
-  const subtaskProgress = getSubtaskProgress(allTasks, task.id);
   const openSubtasks = isDone ? [] : getOpenSubtasks(allTasks, task.id);
   const hasMeta =
     task.dueDate !== null ||
     task.description.trim().length > 0 ||
-    task.tags.length > 0 ||
-    subtaskProgress.total > 0;
+    task.tags.length > 0;
   const activeDrop = dropTarget?.taskId === task.id ? dropTarget.position : null;
   const isDragging = draggedTaskId === task.id;
 
@@ -469,20 +449,6 @@ export function TaskRow({
               >
                 <CalendarDays size={12} aria-hidden="true" />
                 {formatDueLabel(task.dueDate, today)}
-              </span>
-            )}
-
-            {subtaskProgress.total > 0 && (
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1 font-medium',
-                  isDone ? 'text-faint' : 'text-muted',
-                )}
-                title={`${subtaskProgress.completed} of ${subtaskProgress.total} subtasks completed`}
-                data-testid="subtask-progress"
-              >
-                <ListTree size={12} aria-hidden="true" />
-                {subtaskProgress.completed}/{subtaskProgress.total}
               </span>
             )}
 

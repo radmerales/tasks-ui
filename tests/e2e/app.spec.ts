@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { DB_NAME, DB_VERSION, STORAGE_KEY, STORE_NAME } from '../../src/lib/constants';
-import { formatLocalDate } from '../../src/lib/dates';
+import { addDays, formatLocalDate, formatWeekdayDate } from '../../src/lib/dates';
 import { createSampleData } from '../../src/lib/sample-data';
 
 async function openFresh(page: import('@playwright/test').Page) {
@@ -448,8 +448,11 @@ test.describe('Tasks UI', () => {
     await page.getByTestId('nav-upcoming').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Upcoming' })).toBeVisible();
     await expect(page.getByTestId('task-row')).toHaveCount(3);
+    const today = formatLocalDate(new Date());
     await expect(page.getByRole('heading', { name: /Tomorrow ·/ })).toBeVisible();
-    await expect(page.getByRole('heading', { name: /Thursday, Dec 31/ })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: formatWeekdayDate(addDays(today, 4)) }),
+    ).toBeVisible();
     await expect(page.getByText('Buy groceries')).toBeVisible();
     await expect(page.getByText('Prepare sprint demo')).toBeVisible();
     const demoRow = page.getByTestId('task-row').filter({ hasText: 'Prepare sprint demo' });
@@ -769,13 +772,13 @@ test.describe('Tasks UI', () => {
     await expect(rootDelete).toHaveCSS('opacity', '1');
 
     // Hovering a subtask row reveals only that subtask's delete button, not the parent's.
-    await subtaskRow('Child one').hover();
+    await subtaskRow('Child one').getByTestId('subtask-row-main').first().hover();
     await expect(childOneDelete).toHaveCSS('opacity', '1');
     await expect(rootDelete).toHaveCSS('opacity', '0');
     await expect(childTwoDelete).toHaveCSS('opacity', '0');
 
     // The deepest row has its own independent interaction and deletes only itself.
-    await subtaskRow('Nested child').hover();
+    await subtaskRow('Nested child').getByTestId('subtask-row-main').first().hover();
     await expect(nestedDelete).toHaveCSS('opacity', '1');
     await expect(childTwoDelete).toHaveCSS('opacity', '0');
     await nestedDelete.click();
@@ -792,7 +795,7 @@ test.describe('Tasks UI', () => {
     ]);
 
     // Deleting Child one removes its own nested branch only; Child two stays untouched.
-    await subtaskRow('Child one').hover();
+    await subtaskRow('Child one').getByTestId('subtask-row-main').first().hover();
     await childOneDelete.click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(rootRow.getByTestId('subtask-title')).toHaveText(['Child two']);
@@ -1023,7 +1026,9 @@ test.describe('Tasks UI', () => {
     const leafRow = () =>
       reviewRow.getByTestId('subtask-row').filter({ hasText: 'Leave comments on the timeline' });
 
-    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/2');
+    // Subtask progress counters are not displayed on task or subtask rows.
+    await expect(page.getByTestId('subtask-progress')).toHaveCount(0);
+    await expect(page.getByTestId('nested-subtask-progress')).toHaveCount(0);
     await expect(reviewRow.getByTestId('subtask-row')).toHaveCount(1);
     await expect(leafRow().getByTestId('subtask-status')).toHaveAttribute('data-status', 'todo');
 
@@ -1031,11 +1036,10 @@ test.describe('Tasks UI', () => {
     await leafRow().getByTestId('subtask-status').click();
     await expect(leafRow().getByTestId('subtask-status')).toHaveAttribute('data-status', 'doing');
     await expect(leafRow().getByTestId('status-doing-fill')).toBeVisible();
-    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/2');
 
     await leafRow().getByTestId('subtask-status').click();
     await expect(reviewRow.getByTestId('subtask-row')).toHaveCount(0);
-    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('2/2');
+    await expect(reviewRow).not.toContainText('2/2');
     await expect(page.getByRole('status').filter({ hasText: 'Subtask completed' })).toBeVisible();
 
     // Undo restores the previous doing state (not todo).
@@ -1043,7 +1047,6 @@ test.describe('Tasks UI', () => {
     await expect(leafRow()).toBeVisible();
     await expect(leafRow().getByTestId('subtask-status')).toHaveAttribute('data-status', 'doing');
     await expect(leafRow().getByTestId('status-doing-fill')).toBeVisible();
-    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/2');
 
     // Clicking the subtask opens its own Subtask details pop-up, not the parent's.
     await leafRow().getByTestId('subtask-title').click();
@@ -1067,18 +1070,18 @@ test.describe('Tasks UI', () => {
     await expect(dialog.getByLabel('Add a subtask')).toBeFocused();
     await dialog.getByLabel('Add a subtask').press('Enter');
     await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(1);
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('0/1 done');
+    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveCount(0);
+    await expect(dialog.getByTestId('detail-nested-progress')).toHaveCount(0);
     await expect(dialog.getByTestId('detail-subtask-row')).toContainText('Verify milestone dates');
 
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await expect(dialog).toHaveCount(0);
 
-    // The parent now counts all three descendants and shows the nested task element.
+    // The parent shows the renamed nested task element and its deeper subtask.
     const renamedLeaf = () =>
       reviewRow.getByTestId('subtask-row').filter({ hasText: 'Leave comments on the plan' });
-    await expect(reviewRow.getByTestId('subtask-progress')).toHaveText('1/3');
     await expect(renamedLeaf()).toBeVisible();
-    await expect(renamedLeaf().getByTestId('nested-subtask-progress')).toHaveText('0/1');
+    await expect(page.getByTestId('nested-subtask-progress')).toHaveCount(0);
     await expect(
       renamedLeaf().getByTestId('subtask-row').filter({ hasText: 'Verify milestone dates' }),
     ).toBeVisible();
@@ -1088,7 +1091,7 @@ test.describe('Tasks UI', () => {
     // Rename, description, nested subtask, and doing state all persist after reload.
     await page.reload();
     const reloadedRow = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });
-    await expect(reloadedRow.getByTestId('subtask-progress')).toHaveText('1/3');
+    await expect(reloadedRow).not.toContainText('1/3');
     const reloadedLeaf = reloadedRow
       .getByTestId('subtask-row')
       .filter({ hasText: 'Leave comments on the plan' });
@@ -1130,7 +1133,7 @@ test.describe('Tasks UI', () => {
     await composer.fill('Send announcement');
     await composer.press('Enter');
     await expect(dialog.getByTestId('detail-subtask-row')).toHaveCount(2);
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('0/2 done');
+    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveCount(0);
     await expect(composer).toHaveValue('');
     await expect(composer).toBeFocused();
 
@@ -1139,7 +1142,7 @@ test.describe('Tasks UI', () => {
     await expect(dialog).toHaveCount(0);
 
     const row = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
-    await expect(row.getByTestId('subtask-progress')).toHaveText('0/2');
+    await expect(row).not.toContainText('0/2');
     await expect(row.getByTestId('subtask-row')).toHaveCount(2);
     await expect(row.getByTestId('subtask-row').nth(0)).toContainText('Draft announcement');
     await expect(row.getByTestId('subtask-row').nth(1)).toContainText('Send announcement');
@@ -1153,14 +1156,12 @@ test.describe('Tasks UI', () => {
     const draftDetailStatus = draftDetailRow.getByTestId('detail-subtask-status');
     await draftDetailStatus.click();
     await expect(draftDetailStatus).toHaveAttribute('data-status', 'doing');
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('0/2 done');
     await draftDetailStatus.click();
     await expect(draftDetailStatus).toHaveAttribute('data-status', 'done');
-    await expect(dialog.getByTestId('detail-subtask-progress')).toHaveText('1/2 done');
     await expect(page.getByRole('status').filter({ hasText: 'Subtask completed' })).toBeVisible();
     await dialog.getByRole('button', { name: 'Close task details' }).click();
 
-    await expect(row.getByTestId('subtask-progress')).toHaveText('1/2');
+    await expect(row).not.toContainText('1/2');
     await expect(row.getByTestId('subtask-row')).toHaveCount(1);
     await expect(row.getByTestId('subtask-row')).toContainText('Send announcement');
 
@@ -1169,7 +1170,6 @@ test.describe('Tasks UI', () => {
     await parentStatus.click();
     await expect(parentStatus).toHaveAttribute('data-status', 'doing');
     await expect(parentStatus.getByTestId('status-doing-fill')).toBeVisible();
-    await expect(row.getByTestId('subtask-progress')).toHaveText('1/2');
     await expect(row.getByTestId('subtask-row')).toHaveCount(1);
 
     // Completing the doing parent completes all descendants; Undo restores doing at 1/2.
@@ -1182,7 +1182,7 @@ test.describe('Tasks UI', () => {
     await page.getByRole('button', { name: 'Undo' }).last().click();
     const restoredRow = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
     await expect(restoredRow.getByTestId('task-status')).toHaveAttribute('data-status', 'doing');
-    await expect(restoredRow.getByTestId('subtask-progress')).toHaveText('1/2');
+    await expect(restoredRow).not.toContainText('1/2');
     await expect(restoredRow.getByTestId('subtask-row')).toHaveCount(1);
     await expect(restoredRow.getByTestId('subtask-row')).toContainText('Send announcement');
 
@@ -1191,7 +1191,7 @@ test.describe('Tasks UI', () => {
     await page.getByTestId('nav-completed').click();
     const completedRow = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
     await expect(completedRow.getByTestId('task-status')).toHaveAttribute('data-status', 'done');
-    await expect(completedRow.getByTestId('subtask-progress')).toHaveText('2/2');
+    await expect(completedRow).not.toContainText('2/2');
     await expect(completedRow.getByTestId('subtask-row')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Launch checklist', exact: true }).click();
@@ -1212,7 +1212,7 @@ test.describe('Tasks UI', () => {
     await page.getByTestId('nav-inbox').click();
     const reopenedRow = page.getByTestId('task-row').filter({ hasText: 'Launch checklist' });
     await expect(reopenedRow.getByTestId('task-status')).toHaveAttribute('data-status', 'todo');
-    await expect(reopenedRow.getByTestId('subtask-progress')).toHaveText('0/2');
+    await expect(reopenedRow).not.toContainText('0/2');
     await expect(reopenedRow.getByTestId('subtask-row')).toHaveCount(2);
   });
 
@@ -1390,7 +1390,7 @@ test.describe('Tasks UI', () => {
     await expect(page.getByTestId('task-row')).toHaveCount(8);
     await expect(page.getByTestId('sidebar')).not.toContainText('Lists');
     const migratedRow = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });
-    await expect(migratedRow.getByTestId('subtask-progress')).toHaveText('1/2');
+    await expect(migratedRow).not.toContainText('1/2');
     await expect(migratedRow.getByTestId('subtask-row')).toHaveCount(1);
     await expect(migratedRow.getByTestId('subtask-row')).toContainText(
       'Leave comments on the timeline',
@@ -1450,7 +1450,7 @@ test.describe('Tasks UI', () => {
 
     const rootRow = page.getByTestId('task-row').filter({ hasText: 'Launch plan' });
     await expect(rootRow).toBeVisible();
-    await expect(rootRow.getByTestId('subtask-progress')).toHaveText('0/3');
+    await expect(rootRow).not.toContainText('0/3');
     await expect(rootRow.getByTestId('subtask-title')).toHaveText([
       'Phase one',
       'Phase two',
