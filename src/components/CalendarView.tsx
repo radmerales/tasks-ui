@@ -1,4 +1,5 @@
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import {
   useCallback,
   useEffect,
@@ -15,12 +16,14 @@ import {
   addMonths,
   daysBetween,
   formatDayNumber,
+  formatFullDate,
   formatMonthYear,
+  formatWeekdayDate,
   getMonthGridDates,
   startOfMonth,
 } from '../lib/dates';
 import { useTasks } from '../lib/store';
-import { tagColorIndex } from '../lib/tags';
+import { parseQuickAdd, tagColorIndex } from '../lib/tags';
 import {
   statusActionLabel,
   statusLabel,
@@ -319,6 +322,175 @@ function CalendarTaskBar({
   );
 }
 
+interface CalendarQuickAddAnchor {
+  date: string;
+  left: number;
+  top: number;
+}
+
+interface CalendarQuickAddProps {
+  anchor: CalendarQuickAddAnchor;
+  tagColors: Record<string, number>;
+  onCreate: (draft: {
+    title: string;
+    tags: string[];
+    dueDate: string;
+    endDate: null;
+  }) => void;
+  onClose: () => void;
+}
+
+/** Small native-style task prompt anchored beside a clicked calendar day. */
+function CalendarQuickAdd({
+  anchor,
+  tagColors,
+  onCreate,
+  onClose,
+}: CalendarQuickAddProps) {
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const parsed = useMemo(() => parseQuickAdd(value), [value]);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    function handlePointerDown(event: PointerEvent) {
+      if (panelRef.current && !panelRef.current.contains(event.target as Node)) {
+        onClose();
+      }
+    }
+    function handleScroll() {
+      onClose();
+    }
+    function handleResize() {
+      onClose();
+    }
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [onClose]);
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!parsed.title) {
+      setError('Add a task title.');
+      inputRef.current?.focus();
+      return;
+    }
+    onCreate({
+      title: parsed.title,
+      tags: parsed.tags,
+      dueDate: anchor.date,
+      endDate: null,
+    });
+  }
+
+  return createPortal(
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-modal="false"
+      aria-label={`Add task on ${formatFullDate(anchor.date)}`}
+      data-testid="calendar-quick-add"
+      className="calendar-quick-add fixed z-[90] w-[286px] max-w-[calc(100vw-16px)] rounded-xl border border-line bg-canvas p-3 shadow-pop"
+      style={{ left: anchor.left, top: anchor.top }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-[11px] font-semibold tracking-[0.04em] text-faint uppercase">
+          {formatWeekdayDate(anchor.date)}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close task prompt"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} noValidate>
+        <input
+          ref={inputRef}
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value);
+            if (error) setError(null);
+          }}
+          placeholder="Add a task…"
+          aria-label="Task title"
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={error ? 'calendar-quick-add-error' : undefined}
+          autoComplete="off"
+          className="text-field px-2.5 py-2 text-[13px]"
+        />
+        {error && (
+          <p
+            id="calendar-quick-add-error"
+            role="alert"
+            className="mt-1.5 text-xs text-danger"
+          >
+            {error}
+          </p>
+        )}
+
+        {parsed.tags.length > 0 && (
+          <div
+            className="mt-2 flex flex-wrap items-center gap-1"
+            data-testid="calendar-quick-add-tags"
+          >
+            {parsed.tags.map((tag) => (
+              <span
+                key={tag}
+                className={`tag-tone-${tagColorIndex(tag, tagColors)} inline-flex h-[20px] max-w-full items-center rounded-md px-1.5 text-[11px] leading-none font-medium`}
+              >
+                <span className="truncate">#{tag}</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-3 flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!parsed.title}
+            data-testid="calendar-quick-add-submit"
+            className="btn btn-primary h-8 px-3 text-xs"
+          >
+            Add task
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body,
+  );
+}
+
 export function CalendarView({
   data,
   today,
@@ -327,16 +499,20 @@ export function CalendarView({
   onMoveTask,
   onMoveTaskToDate,
 }: CalendarViewProps) {
-  const { updateTask } = useTasks();
+  const { updateTask, addTask } = useTasks();
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(today));
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<CalendarDropTarget>(null);
   const [resizePreview, setResizePreview] = useState<ResizePreview | null>(null);
+  const [quickAddAnchor, setQuickAddAnchor] = useState<CalendarQuickAddAnchor | null>(
+    null,
+  );
   const resizeSessionRef = useRef<{
     task: Task;
     edge: ResizeEdge;
     preview: ResizePreview;
   } | null>(null);
+  const suppressOpenUntilRef = useRef(0);
   const weeksRef = useRef<HTMLDivElement>(null);
 
   const gridDates = useMemo(() => getMonthGridDates(monthCursor), [monthCursor]);
@@ -480,6 +656,19 @@ export function CalendarView({
     [],
   );
 
+  useEffect(() => {
+    setQuickAddAnchor(null);
+  }, [monthCursor]);
+
+  const handleOpenTask = useCallback(
+    (task: Task) => {
+      // A resize can end over the bar and synthesize a click; don't open task details then.
+      if (performance.now() < suppressOpenUntilRef.current) return;
+      onOpenTask(task);
+    },
+    [onOpenTask],
+  );
+
   function handleResizeStart(
     event: ReactPointerEvent<HTMLButtonElement>,
     task: Task,
@@ -489,6 +678,11 @@ export function CalendarView({
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is a best-effort guard against the bar receiving the click.
+    }
     resizeCleanupRef.current?.();
 
     const preview: ResizePreview = {
@@ -517,6 +711,10 @@ export function CalendarView({
       document.body.style.userSelect = previousUserSelect;
       resizeCleanupRef.current = null;
       resizeSessionRef.current = null;
+      suppressOpenUntilRef.current = performance.now() + 50;
+      window.setTimeout(() => {
+        suppressOpenUntilRef.current = 0;
+      }, 0);
       setResizePreview(null);
       if (!commit) return;
       const next = session.preview;
@@ -566,6 +764,10 @@ export function CalendarView({
   const handleDragEndBar = useCallback(() => {
     setDraggedTaskId(null);
     setDropTarget(null);
+    suppressOpenUntilRef.current = performance.now() + 50;
+    window.setTimeout(() => {
+      suppressOpenUntilRef.current = 0;
+    }, 0);
   }, []);
 
   const handleDragOverBar = useCallback(
@@ -629,6 +831,36 @@ export function CalendarView({
     },
     [data.tasks, draggedTaskId, onMoveTask, onMoveTaskToDate],
   );
+
+  function openQuickAddForDate(date: string, cell: HTMLElement) {
+    if (performance.now() < suppressOpenUntilRef.current) return;
+    const rect = cell.getBoundingClientRect();
+    const popupWidth = Math.min(286, window.innerWidth - 16);
+    const popupHeight = 148;
+    let left = rect.left + 6;
+    if (left + popupWidth > window.innerWidth - 8) {
+      left = window.innerWidth - popupWidth - 8;
+    }
+    left = Math.max(8, left);
+    const preferredTop = rect.top + 28;
+    const top = Math.max(
+      8,
+      Math.min(preferredTop, window.innerHeight - popupHeight - 8),
+    );
+    setQuickAddAnchor({ date, left, top });
+  }
+
+  function handleQuickAddCreate(draft: {
+    title: string;
+    tags: string[];
+    dueDate: string;
+    endDate: null;
+  }) {
+    const created = addTask(draft);
+    if (created) {
+      setQuickAddAnchor(null);
+    }
+  }
 
   function handleCellDragOver(event: DragEvent<HTMLElement>, date: string) {
     if (!draggedTaskId) return;
@@ -743,11 +975,15 @@ export function CalendarView({
                           data-date={date}
                           data-in-month={inMonth ? 'true' : 'false'}
                           data-drop-active={cellDropActive ? 'true' : undefined}
+                          onClick={(event) => {
+                            if (event.button !== 0) return;
+                            openQuickAddForDate(date, event.currentTarget);
+                          }}
                           onDragOver={(event) => handleCellDragOver(event, date)}
                           onDragLeave={(event) => handleCellDragLeave(event, date)}
                           onDrop={(event) => handleCellDrop(event, date)}
                           className={cn(
-                            'calendar-cell flex min-h-[116px] flex-col gap-1.5 p-1 transition-colors',
+                            'calendar-cell flex min-h-[116px] cursor-pointer flex-col gap-1.5 p-1 transition-colors',
                             !inMonth && 'bg-sidebar/30',
                             cellDropActive && 'bg-accent-soft/70 ring-2 ring-accent/35 ring-inset',
                           )}
@@ -804,7 +1040,7 @@ export function CalendarView({
                             continuesRight={segment.continuesRight}
                             showStartHandle={!segment.continuesLeft}
                             showEndHandle={!segment.continuesRight}
-                            onOpen={onOpenTask}
+                            onOpen={handleOpenTask}
                             onToggle={onToggleTask}
                             onDragStartBar={handleDragStartBar}
                             onDragEndBar={handleDragEndBar}
@@ -824,6 +1060,16 @@ export function CalendarView({
           </div>
         </div>
       </div>
+
+      {quickAddAnchor && (
+        <CalendarQuickAdd
+          key={quickAddAnchor.date}
+          anchor={quickAddAnchor}
+          tagColors={data.tagColors}
+          onCreate={handleQuickAddCreate}
+          onClose={() => setQuickAddAnchor(null)}
+        />
+      )}
     </section>
   );
 }

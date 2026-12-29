@@ -2119,6 +2119,7 @@ test.describe('Tasks UI', () => {
     await dragHandleToDate(startHandle, newStart);
     await expect(groceries.first()).toHaveAttribute('data-date', newStart);
     await expect(groceries.first()).toHaveAttribute('data-end-date', initialEndDate);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     // Drag the right edge to change the end date.
     let endHandle = page.locator(
@@ -2140,6 +2141,84 @@ test.describe('Tasks UI', () => {
     if (!newEnd) throw new Error('No target date for end edge');
     await dragHandleToDate(endHandle, newEnd);
     await expect(groceries.first()).toHaveAttribute('data-end-date', newEnd);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Clicking the title afterwards still opens task details normally.
+    await groceries.first().getByTestId('calendar-task-title').click();
+    await expect(page.getByRole('dialog', { name: 'Task details' })).toBeVisible();
+  });
+
+  test('clicking a calendar day opens a small task prompt that parses inline tags', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await loadSamples(page);
+    await page.getByTestId('nav-calendar').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Calendar' })).toBeVisible();
+
+    async function findEmptyCellDate(): Promise<string> {
+      const date = await page.getByTestId('calendar-cell').evaluateAll((cells) => {
+        const occupied = new Set(
+          Array.from(document.querySelectorAll('[data-testid="calendar-task"]')).map(
+            (element) => element.getAttribute('data-date'),
+          ),
+        );
+        return (
+          cells
+            .map((cell) => cell.getAttribute('data-date'))
+            .find((value) => value !== null && !occupied.has(value)) ?? null
+        );
+      });
+      if (!date) throw new Error('No empty calendar cell available');
+      return date;
+    }
+
+    const targetDate = await findEmptyCellDate();
+    const cell = page.locator(`[data-testid="calendar-cell"][data-date="${targetDate}"]`);
+    await cell.click();
+
+    const prompt = page.getByTestId('calendar-quick-add');
+    await expect(prompt).toBeVisible();
+    const input = prompt.getByLabel('Task title');
+    await expect(input).toBeFocused();
+
+    const submit = prompt.getByTestId('calendar-quick-add-submit');
+    await expect(submit).toBeDisabled();
+    await input.fill('Buy milk #Errands #home');
+    const tagPreview = prompt.getByTestId('calendar-quick-add-tags');
+    await expect(tagPreview).toContainText('#errands');
+    await expect(tagPreview).toContainText('#home');
+    await expect(submit).toBeEnabled();
+
+    await submit.click();
+    await expect(prompt).toHaveCount(0);
+
+    const createdChip = page
+      .locator(`[data-testid="calendar-task"][data-date="${targetDate}"]`)
+      .filter({ hasText: 'Buy milk' });
+    await expect(createdChip).toBeVisible();
+    await expect(createdChip).toHaveText('Buy milk');
+    const colorIndex = tagColorIndex('errands', {});
+    await expect(createdChip).toHaveAttribute('data-color-index', String(colorIndex));
+    await expect(createdChip).toHaveClass(new RegExp(`tag-tone-${colorIndex}`));
+
+    // Clicking the created task opens task details, not another creation prompt.
+    await createdChip.getByTestId('calendar-task-title').click();
+    await expect(page.getByRole('dialog', { name: 'Task details' })).toBeVisible();
+    await expect(prompt).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Cancel dismisses the prompt without creating anything.
+    const anotherDate = await findEmptyCellDate();
+    await page.locator(`[data-testid="calendar-cell"][data-date="${anotherDate}"]`).click();
+    await expect(prompt).toBeVisible();
+    await input.fill('Never added');
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    await expect(prompt).toHaveCount(0);
+    await expect(
+      page.getByTestId('calendar-task').filter({ hasText: 'Never added' }),
+    ).toHaveCount(0);
   });
 
   test.describe('mobile swipe actions', () => {
