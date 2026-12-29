@@ -1,14 +1,15 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  Calendar,
   CalendarDays,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
-  Columns3,
   Download,
   Inbox,
   Keyboard,
+  ListChecks,
   Plus,
   Tag as TagIcon,
   TriangleAlert,
@@ -39,7 +40,7 @@ import {
 } from './components/TaskViews';
 import { backupFilename, createBackup, parseBackupFile } from './lib/backup';
 import { LIMITS } from './lib/constants';
-import { formatWeekdayDate } from './lib/dates';
+import { formatWeekdayDate, startOfMonth } from './lib/dates';
 import { downloadFile } from './lib/download';
 import { parseHash, viewToHash } from './lib/router';
 import { cyclePrimaryView, useSwipeActions } from './lib/swipe';
@@ -91,6 +92,7 @@ export default function App() {
   const today = useToday();
 
   const [view, setView] = useState<View>(() => parseHash(window.location.hash));
+  const [calendarMonth, setCalendarMonth] = useState(() => startOfMonth(today));
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddFocusToken, setQuickAddFocusToken] = useState(0);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
@@ -417,7 +419,7 @@ export default function App() {
     replaceData(restored);
     setDetailTaskId(null);
     setQuickAddOpen(false);
-    navigate({ kind: 'inbox' });
+    navigate({ kind: 'all' });
     const subtaskCount = restored.tasks.filter((task) => task.parentId !== null).length;
     const rootCount = restored.tasks.length - subtaskCount;
     toast({
@@ -440,10 +442,19 @@ export default function App() {
         id: 'go-inbox',
         group: 'Go to',
         label: 'Inbox',
-        description: 'Open all open tasks',
-        keywords: 'home open navigate',
+        description: 'Open untagged tasks',
+        keywords: 'home open navigate untagged',
         icon: <Inbox size={17} />,
         onSelect: () => navigate({ kind: 'inbox' }),
+      },
+      {
+        id: 'go-all',
+        group: 'Go to',
+        label: 'All tasks',
+        description: 'Open every task across tags and statuses',
+        keywords: 'all everything tasks tagged open navigate',
+        icon: <ListChecks size={17} />,
+        onSelect: () => navigate({ kind: 'all' }),
       },
       {
         id: 'go-today',
@@ -455,15 +466,6 @@ export default function App() {
         onSelect: () => navigate({ kind: 'today' }),
       },
       {
-        id: 'go-week',
-        group: 'Go to',
-        label: '3 days',
-        description: 'Plan backlog and the next 3 days',
-        keywords: 'open navigate week three days board backlog',
-        icon: <Columns3 size={17} />,
-        onSelect: () => navigate({ kind: 'week' }),
-      },
-      {
         id: 'go-upcoming',
         group: 'Go to',
         label: 'Upcoming',
@@ -471,6 +473,15 @@ export default function App() {
         keywords: 'open navigate schedule future',
         icon: <CalendarRange size={17} />,
         onSelect: () => navigate({ kind: 'upcoming' }),
+      },
+      {
+        id: 'go-calendar',
+        group: 'Go to',
+        label: 'Calendar',
+        description: 'Month view of scheduled tasks',
+        keywords: 'open navigate month schedule due',
+        icon: <Calendar size={17} />,
+        onSelect: () => navigate({ kind: 'calendar' }),
       },
       {
         id: 'go-completed',
@@ -641,12 +652,18 @@ export default function App() {
           <div
             data-swipe-surface
             className={
-              view.kind === 'week'
+              view.kind === 'calendar'
                 ? 'mx-auto w-full max-w-[1440px] px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pt-10'
                 : 'mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10'
             }
           >
-            <ViewHeader data={data} view={view} today={today} />
+            <ViewHeader
+              data={data}
+              view={view}
+              today={today}
+              calendarMonth={calendarMonth}
+              onCalendarMonthChange={setCalendarMonth}
+            />
 
             {quickAddOpen && view.kind !== 'completed' ? (
               <QuickAdd
@@ -656,7 +673,7 @@ export default function App() {
                 onClose={() => setQuickAddOpen(false)}
                 onCreated={handleQuickAddCreated}
               />
-            ) : view.kind !== 'completed' ? (
+            ) : view.kind !== 'completed' && view.kind !== 'calendar' ? (
               <AddTaskTrigger onClick={openQuickAdd} />
             ) : null}
 
@@ -664,6 +681,8 @@ export default function App() {
               data={data}
               view={view}
               today={today}
+              calendarMonth={calendarMonth}
+              onCalendarMonthChange={setCalendarMonth}
               onOpenTask={handleOpenTask}
               onAddSubtask={handleAddSubtask}
               onToggleTask={handleToggleTask}

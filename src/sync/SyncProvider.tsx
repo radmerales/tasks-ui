@@ -31,11 +31,13 @@ import {
   cloneRecords,
   materializeRecords,
   mergeRecords,
+  mergeTagColors,
   nextClock,
   stableStringify,
   validateSyncDocument,
   type Clock,
   type ClockState,
+  type FieldVersion,
   type SyncDocument,
   type TaskRecord,
 } from './merge';
@@ -72,6 +74,7 @@ function createState(userId: string): PersistedSyncState {
     deviceId,
     clock: { wallMs: Date.now(), counter: 0, deviceId },
     records: Object.create(null) as Record<string, TaskRecord>,
+    tagColors: null,
     baseGeneration: 0,
     baseRevision: 0,
     baseHash: null,
@@ -269,7 +272,29 @@ function recordsFromLocalTasks(tasks: Task[], next: () => Clock): Record<string,
 
 function sameAppData(a: AppData, b: AppData): boolean {
   const sortTasks = (tasks: Task[]) => [...tasks].sort((x, y) => x.id.localeCompare(y.id));
-  return stableStringify(sortTasks(a.tasks)) === stableStringify(sortTasks(b.tasks));
+  return (
+    stableStringify(sortTasks(a.tasks)) === stableStringify(sortTasks(b.tasks)) &&
+    stableStringify(a.tagColors ?? {}) === stableStringify(b.tagColors ?? {})
+  );
+}
+
+function reconcileTagColors(
+  existing: FieldVersion<Record<string, number>> | null,
+  data: AppData,
+  next: () => Clock,
+): { tagColors: FieldVersion<Record<string, number>>; changed: boolean } {
+  const current = data.tagColors ?? {};
+  if (!existing) {
+    return { tagColors: { value: { ...current }, clock: next() }, changed: true };
+  }
+  if (stableStringify(existing.value) === stableStringify(current)) {
+    return { tagColors: existing, changed: false };
+  }
+  return { tagColors: { value: { ...current }, clock: next() }, changed: true };
+}
+
+function emptyTagColors(clock: Clock): FieldVersion<Record<string, number>> {
+  return { value: {}, clock };
 }
 
 async function callRpc(name: string, args: Record<string, unknown>): Promise<RpcResponse> {
@@ -435,6 +460,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
       let localRecords: Record<string, TaskRecord>;
       let changedLocal = false;
+      let localTagColors: FieldVersion<Record<string, number>>;
       if (skipLocalDiffRef.current) {
         skipLocalDiffRef.current = false;
         localRecords = cloneRecords(state.records);
@@ -448,6 +474,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         localRecords = diff.records;
         changedLocal = diff.changed;
       }
+      const localTagDelta = reconcileTagColors(state.tagColors, dataRef.current, next);
+      localTagColors = localTagDelta.tagColors;
+      changedLocal = changedLocal || localTagDelta.changed;
 
       const get = await callRpc('get_sync_state', {
         p_client_schema: 1,
@@ -504,8 +533,17 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           const refreshed = diffRecordsFromData(state.records, dataRef.current, next, true);
           localRecords = refreshed.records;
           changedLocal = changedLocal || refreshed.changed;
+          const refreshedColors = reconcileTagColors(state.tagColors, dataRef.current, next);
+          localTagColors = refreshedColors.tagColors;
+          changedLocal = changedLocal || refreshedColors.changed;
+        } else if (state.tagColors === null) {
+          localTagColors =
+            Object.keys(dataRef.current.tagColors ?? {}).length > 0
+              ? { value: { ...dataRef.current.tagColors }, clock: next() }
+              : remoteDocument.tagColors;
         }
         localRecords = mergeRecords(localRecords, remoteDocument.records);
+        localTagColors = mergeTagColors(localTagColors, remoteDocument.tagColors);
       } else {
         if (state.baseGeneration > 0 || state.baseRevision > 0) {
           throw new Error(statusMessage({ status: 'reset_required' }));
@@ -519,13 +557,15 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         changedLocal ||
         state.dirty ||
         !remoteDocument ||
-        !recordsEqual(localRecords, remoteDocument.records);
+        !recordsEqual(localRecords, remoteDocument.records) ||
+        stableStringify(localTagColors.value) !== stableStringify(remoteDocument.tagColors.value);
       const dataSnapshot = dataRef.current;
 
       if (remoteExists && !dirty) {
         const previousSyncedAt = state.lastSyncedAt;
         const remoteAdvanced = (get.revision ?? 0) > state.baseRevision;
         state.records = localRecords;
+        state.tagColors = localTagColors;
         state.baseGeneration = generation;
         state.baseRevision = baseRevision;
         state.baseHash = baseHash;
@@ -538,7 +578,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           deviceId: state.clock.deviceId,
         });
         await persistState(state);
-        const materialized = materializeRecords(localRecords);
+        const materialized = materializeRecords(localRecords, localTagColors.value);
         if (dataRef.current !== dataSnapshot) {
           followUpSyncRef.current = true;
         } else {
@@ -555,7 +595,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         const parentRevision = remoteExists ? baseRevision : 0;
         const parentHash = remoteExists ? baseHash : null;
         const currentGeneration = remoteExists ? generation : 1;
-        const document = buildSyncDocument(localRecords, { parentRevision, parentHash });
+        const document = buildSyncDocument(
+          localRecords,
+          { parentRevision, parentHash },
+          localTagColors,
+        );
         const envelope = await encryptDocument(document, key, vault, currentUserId);
         const response = await callRpc('commit_sync_state', {
           p_client_schema: 1,
@@ -573,6 +617,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
             throw new Error('Server hash mismatch. Local data was preserved.');
           }
           state.records = localRecords;
+          state.tagColors = localTagColors;
           state.baseGeneration = response.generation ?? currentGeneration;
           state.baseRevision = response.revision ?? 1;
           state.baseHash = response.hash ?? null;
@@ -584,7 +629,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
             deviceId: state.clock.deviceId,
           });
           await persistState(state);
-          const materialized = materializeRecords(localRecords);
+          const materialized = materializeRecords(localRecords, localTagColors.value);
           if (dataRef.current !== dataSnapshot) {
             // A local edit landed while the commit was in flight; keep the newer UI
             // state and schedule a follow-up sync instead of rolling it back.
@@ -610,6 +655,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
             baseHash,
           );
           localRecords = mergeRecords(localRecords, conflict.document.records);
+          localTagColors = mergeTagColors(localTagColors, conflict.document.tagColors);
           baseRevision = response.revision ?? baseRevision;
           baseHash = response.hash ?? baseHash;
           remoteExists = true;
@@ -769,7 +815,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           const vault = createVault();
           const key = await deriveVaultKey(passphrase, vault.kdf.salt, vault.kdf.iterations);
           const localRecords = recordsFromLocalTasks(dataRef.current.tasks, next);
-          const document = buildSyncDocument(localRecords, { parentRevision: 0, parentHash: null });
+          const localTagColors = reconcileTagColors(null, dataRef.current, next).tagColors;
+          const document = buildSyncDocument(
+            localRecords,
+            { parentRevision: 0, parentHash: null },
+            localTagColors,
+          );
           const envelope = await encryptDocument(document, key, vault, currentUserId);
           const response = await callRpc('reset_sync_state', {
             p_client_schema: 1,
@@ -781,6 +832,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           if (response.hash !== expectedHash) throw new Error('Server hash mismatch. Local data was preserved.');
           state.vault = vault;
           state.records = localRecords;
+          state.tagColors = localTagColors;
           state.baseGeneration = response.generation ?? 1;
           state.baseRevision = response.revision ?? 1;
           state.baseHash = response.hash ?? null;
@@ -797,7 +849,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           setUnlockedState(true);
           setHasVault(true);
           setLastSyncedAt(state.lastSyncedAt);
-          applyData(materializeRecords(localRecords));
+          applyData(materializeRecords(localRecords, localTagColors.value));
           setPhase('synced');
           return;
         }
@@ -841,10 +893,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
           let localRecords: Record<string, TaskRecord>;
           let changedLocal = false;
+          let localTagColors: FieldVersion<Record<string, number>>;
           if (state.baseGeneration === get.generation && state.baseRevision > 0) {
             const diff = diffRecordsFromData(state.records, dataRef.current, next, true);
             localRecords = diff.records;
             changedLocal = diff.changed;
+            const tagDelta = reconcileTagColors(state.tagColors, dataRef.current, next);
+            localTagColors = tagDelta.tagColors;
+            changedLocal = changedLocal || tagDelta.changed;
           } else {
             // First connect to an existing remote vault: keep remote tasks authoritative,
             // add only local tasks whose IDs are not already present remotely.
@@ -852,13 +908,24 @@ export function SyncProvider({ children }: { children: ReactNode }) {
             const localOnly = dataRef.current.tasks.filter((task) => !remoteIds.has(task.id));
             localRecords = recordsFromLocalTasks(localOnly, next);
             changedLocal = localOnly.length > 0;
+            if (Object.keys(dataRef.current.tagColors ?? {}).length > 0) {
+              localTagColors = reconcileTagColors(null, dataRef.current, next).tagColors;
+              changedLocal = true;
+            } else {
+              localTagColors = remote.document.tagColors;
+            }
           }
           const merged = mergeRecords(localRecords, remote.document.records);
+          const mergedTagColors = mergeTagColors(localTagColors, remote.document.tagColors);
           const dirty =
-            changedLocal || state.dirty || !recordsEqual(merged, remote.document.records);
+            changedLocal ||
+            state.dirty ||
+            !recordsEqual(merged, remote.document.records) ||
+            stableStringify(mergedTagColors.value) !== stableStringify(remote.document.tagColors.value);
 
           state.vault = vaultMetaFromEnvelope(remoteEnvelope);
           state.records = merged;
+          state.tagColors = mergedTagColors;
           state.baseGeneration = get.generation;
           state.baseRevision = get.revision;
           state.baseHash = get.hash ?? null;
@@ -874,7 +941,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           setUnlockedState(true);
           setHasVault(true);
           setLastSyncedAt(state.lastSyncedAt);
-          applyData(materializeRecords(merged));
+          applyData(materializeRecords(merged, mergedTagColors.value));
           skipLocalDiffRef.current = true;
           if (dirty) {
             await performSync();
@@ -897,8 +964,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           key = await deriveVaultKey(passphrase, vault.kdf.salt, vault.kdf.iterations);
         }
         const localRecords = recordsFromLocalTasks(dataRef.current.tasks, next);
+        const localTagColors = reconcileTagColors(state.tagColors, dataRef.current, next).tagColors;
+        const localDocTagColors = localTagColors ?? emptyTagColors(next());
         state.vault = vault;
         state.records = localRecords;
+        state.tagColors = localDocTagColors;
         state.baseGeneration = 0;
         state.baseRevision = 0;
         state.baseHash = null;
@@ -908,7 +978,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         await persistState(state);
         setUnlockedState(true);
         setHasVault(true);
-        applyData(materializeRecords(localRecords));
+        applyData(materializeRecords(localRecords, localDocTagColors.value));
         skipLocalDiffRef.current = true;
         await performSync();
       } catch (caught) {

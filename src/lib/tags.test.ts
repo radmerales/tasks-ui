@@ -6,6 +6,7 @@ import {
   parseQuickAdd,
   parseTagInput,
   summarizeTags,
+  sanitizeTagColors,
   tagColorIndex,
   TAG_COLOR_COUNT,
 } from './tags';
@@ -96,5 +97,27 @@ describe('tags', () => {
       expect(index).toBeLessThan(TAG_COLOR_COUNT);
       expect(tagColorIndex(tag)).toBe(index);
     }
+  });
+
+  it('uses explicit tag colors and inherits them from parent tags', () => {
+    expect(tagColorIndex('work', { work: 4 })).toBe(4);
+    expect(tagColorIndex('work/client', { work: 4 })).toBe(4);
+    expect(tagColorIndex('work/client', { work: 4, 'work/client': 2 })).toBe(2);
+    expect(tagColorIndex('work/client', { work: 99 })).toBe(tagColorIndex('work/client'));
+  });
+
+  it('sanitizes stored tag colors', () => {
+    expect(
+      sanitizeTagColors({
+        Work: 2,
+        home: 7,
+        invalid: 8,
+        'bad tag': 1,
+        negative: -1,
+        fractional: 1.5,
+      }),
+    ).toEqual({ work: 2, home: 7 });
+    expect(sanitizeTagColors(null)).toEqual({});
+    expect(sanitizeTagColors([])).toEqual({});
   });
 });

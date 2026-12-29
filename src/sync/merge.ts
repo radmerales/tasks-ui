@@ -1,6 +1,6 @@
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
-import { normalizeTagName } from '../lib/tags';
+import { normalizeTagName, TAG_COLOR_COUNT } from '../lib/tags';
 import type { AppData, Task, TaskStatus } from '../types';
 
 export interface Clock {
@@ -31,6 +31,7 @@ export interface TaskRecord {
   description: FieldVersion<string>;
   tags: FieldVersion<string[]>;
   dueDate: FieldVersion<string | null>;
+  endDate: FieldVersion<string | null>;
   parentId: FieldVersion<string | null>;
   order: FieldVersion<number>;
   work: FieldVersion<WorkValue>;
@@ -47,6 +48,7 @@ export interface SyncDocument {
   schema: 1;
   lineage: SyncLineage;
   records: Record<string, TaskRecord>;
+  tagColors: FieldVersion<Record<string, number>>;
 }
 
 const ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -151,7 +153,8 @@ function assertId(value: unknown): asserts value is string {
 
 function validateRecord(raw: unknown): asserts raw is TaskRecord {
   if (!isObject(raw)) throw new Error('Invalid sync record');
-  const keys = Object.keys(raw).sort();
+  const hasEndDate = 'endDate' in raw;
+  const keys = Object.keys(raw).filter((key) => key !== 'endDate').sort();
   if (
     keys.join(',') !==
     'createdAt,deleted,description,dueDate,order,parentId,tags,title,work'
@@ -181,6 +184,14 @@ function validateRecord(raw: unknown): asserts raw is TaskRecord {
   if (raw.dueDate.value !== null && (typeof raw.dueDate.value !== 'string' || !isValidDateString(raw.dueDate.value))) {
     throw new Error('Invalid task due date');
   }
+  if (hasEndDate) {
+    assertField(raw.endDate);
+    if (raw.endDate.value !== null && (typeof raw.endDate.value !== 'string' || !isValidDateString(raw.endDate.value))) {
+      throw new Error('Invalid task end date');
+    }
+  } else {
+    raw.endDate = { value: null, clock: (raw.createdAt as FieldVersion<string>).clock };
+  }
   assertField(raw.parentId);
   if (raw.parentId.value !== null) assertId(raw.parentId.value);
   assertField(raw.order);
@@ -204,7 +215,8 @@ function validateRecord(raw: unknown): asserts raw is TaskRecord {
 
 export function validateSyncDocument(raw: unknown): SyncDocument {
   if (!isObject(raw)) throw new Error('Invalid sync document');
-  if (Object.keys(raw).sort().join(',') !== 'format,lineage,records,schema') {
+  const hasTagColors = 'tagColors' in raw;
+  if (Object.keys(raw).filter((key) => key !== 'tagColors').sort().join(',') !== 'format,lineage,records,schema') {
     throw new Error('Invalid sync document fields');
   }
   if (raw.format !== 'tasks-ui-sync' || raw.schema !== 1) throw new Error('Unsupported sync schema');
@@ -229,6 +241,29 @@ export function validateSyncDocument(raw: unknown): SyncDocument {
     validateRecord(record);
     records[id] = record;
   }
+  let tagColorsField: FieldVersion<Record<string, number>>;
+  if (hasTagColors) {
+    assertField(raw.tagColors);
+    if (!isObject(raw.tagColors.value)) throw new Error('Invalid tag colors');
+    const tagColorEntries = Object.entries(raw.tagColors.value);
+    if (tagColorEntries.length > 1000) throw new Error('Too many tag colors');
+    const tagColorsValue: Record<string, number> = {};
+    for (const [tag, color] of tagColorEntries) {
+      if (typeof tag !== 'string' || tag.length > LIMITS.tagLength || normalizeTagName(tag) !== tag) {
+        throw new Error('Invalid tag color key');
+      }
+      if (typeof color !== 'number' || !Number.isInteger(color) || color < 0 || color >= TAG_COLOR_COUNT) {
+        throw new Error('Invalid tag color value');
+      }
+      tagColorsValue[tag] = color;
+    }
+    tagColorsField = { value: tagColorsValue, clock: raw.tagColors.clock };
+  } else {
+    tagColorsField = {
+      value: {},
+      clock: { wallMs: 0, counter: 0, deviceId: '00000000-0000-0000-0000-000000000000' },
+    };
+  }
   return {
     format: 'tasks-ui-sync',
     schema: 1,
@@ -237,6 +272,7 @@ export function validateSyncDocument(raw: unknown): SyncDocument {
       parentHash: raw.lineage.parentHash as string | null,
     },
     records,
+    tagColors: tagColorsField,
   };
 }
 
@@ -263,6 +299,7 @@ export function mergeRecords(
       description: pickField(a.description, b.description),
       tags: pickField(a.tags, b.tags),
       dueDate: pickField(a.dueDate, b.dueDate),
+      endDate: pickField(a.endDate, b.endDate),
       parentId: pickField(a.parentId, b.parentId),
       order: pickField(a.order, b.order),
       work: pickField(a.work, b.work),
@@ -346,7 +383,17 @@ function timestampFromMs(ms: number): string {
   return new Date(safe).toISOString();
 }
 
-export function materializeRecords(records: Record<string, TaskRecord>): AppData {
+export function mergeTagColors(
+  a: FieldVersion<Record<string, number>>,
+  b: FieldVersion<Record<string, number>>,
+): FieldVersion<Record<string, number>> {
+  return pickField(a, b);
+}
+
+export function materializeRecords(
+  records: Record<string, TaskRecord>,
+  tagColors: Record<string, number> = {},
+): AppData {
   const activeIds = Object.entries(records)
     .filter(([, record]) => !record.deleted.value)
     .map(([id]) => id)
@@ -381,6 +428,7 @@ export function materializeRecords(records: Record<string, TaskRecord>): AppData
       description: record.description.value,
       tags: parentId === null ? [...record.tags.value] : [],
       dueDate: record.dueDate.value,
+      endDate: record.endDate.value,
       parentId,
       status,
       completedAt,
@@ -417,6 +465,7 @@ export function materializeRecords(records: Record<string, TaskRecord>): AppData
   return {
     version: 3,
     tasks: activeIds.map((id) => normalized.get(id)!),
+    tagColors: { ...tagColors },
   };
 }
 
@@ -427,6 +476,7 @@ function taskFields(task: Task): Omit<TaskRecord, 'deleted'> {
     description: { value: task.description, clock: { wallMs: 0, counter: 0, deviceId: '' } },
     tags: { value: [...task.tags], clock: { wallMs: 0, counter: 0, deviceId: '' } },
     dueDate: { value: task.dueDate, clock: { wallMs: 0, counter: 0, deviceId: '' } },
+    endDate: { value: task.endDate, clock: { wallMs: 0, counter: 0, deviceId: '' } },
     parentId: { value: task.parentId, clock: { wallMs: 0, counter: 0, deviceId: '' } },
     order: { value: task.order, clock: { wallMs: 0, counter: 0, deviceId: '' } },
     work: {
@@ -444,6 +494,7 @@ export function recordFromTask(task: Task, clock: Clock): TaskRecord {
     description: { value: fields.description.value, clock },
     tags: { value: fields.tags.value, clock },
     dueDate: { value: fields.dueDate.value, clock },
+    endDate: { value: fields.endDate.value, clock },
     parentId: { value: fields.parentId.value, clock },
     order: { value: fields.order.value, clock },
     work: { value: fields.work.value, clock },
@@ -485,12 +536,14 @@ export function applyTaskToRecord(
 export function buildSyncDocument(
   records: Record<string, TaskRecord>,
   lineage: SyncLineage,
+  tagColors: FieldVersion<Record<string, number>>,
 ): SyncDocument {
   return {
     format: 'tasks-ui-sync',
     schema: 1,
     lineage,
     records,
+    tagColors,
   };
 }
 

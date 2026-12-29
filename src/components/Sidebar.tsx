@@ -1,15 +1,16 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
+  Calendar,
   CalendarDays,
   CalendarRange,
   ChevronDown,
   ChevronRight,
   CircleCheck,
-  Columns3,
   Command as CommandIcon,
   Download,
   Inbox,
   Keyboard,
+  ListChecks,
   MoreHorizontal,
   Plus,
   Settings2,
@@ -17,20 +18,23 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import {
+  getAllTasksCount,
   getCompletedCount,
   getInboxOpenCount,
   getTodayCount,
   tagMatches,
 } from '../lib/selectors';
 import { isViewActive } from '../lib/router';
-import { summarizeTags, type TagSummary } from '../lib/tags';
+import { summarizeTags, tagColorIndex, type TagSummary } from '../lib/tags';
 import type { AppData, Task, View } from '../types';
 import { Kbd } from './Kbd';
 import { Logo } from './Logo';
 import { SyncControl } from './SyncDialog';
+import { TagColorMenu } from './TagColorMenu';
+import { useOptionalTasks } from '../lib/store';
 
 export interface SidebarProps {
   data: AppData;
@@ -147,9 +151,12 @@ export function SidebarContent({
   onCloseMobile,
 }: SidebarProps) {
   const [collapsedTags, setCollapsedTags] = useState<Set<string>>(() => new Set());
+  const [colorMenu, setColorMenu] = useState<{ tag: string; x: number; y: number } | null>(null);
+  const tasksContext = useOptionalTasks();
   const tags = useMemo(() => summarizeTags(data.tasks), [data.tasks]);
   const tagTree = useMemo(() => buildTagTree(tags), [tags]);
   const inboxCount = getInboxOpenCount(data);
+  const allTasksCount = getAllTasksCount(data);
   const todayCount = getTodayCount(data.tasks, today);
   const completedCount = getCompletedCount(data.tasks);
 
@@ -167,6 +174,17 @@ export function SidebarContent({
     });
   }
 
+  function openTagColorMenu(tag: string, event: ReactMouseEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    setColorMenu({
+      tag,
+      x: event.clientX || rect.left + Math.min(rect.width / 2, 60),
+      y: event.clientY || rect.bottom,
+    });
+  }
+
   function renderTagNodes(
     nodes: Map<string, TagTreeNode>,
     depth = 0,
@@ -178,10 +196,14 @@ export function SidebarContent({
       const collapsed = collapsedTags.has(node.path);
       const active = isViewActive(view, { kind: 'tag', tag: node.path });
       const count = branchOpenCount(data.tasks, node.path);
+      const colorIndex = tagColorIndex(node.path, data.tagColors);
 
       return (
         <li key={node.path}>
-          <div className="flex items-center">
+          <div
+            className="flex items-center"
+            onContextMenu={(event) => openTagColorMenu(node.path, event)}
+          >
             {hasChildren ? (
               <button
                 type="button"
@@ -216,12 +238,14 @@ export function SidebarContent({
                 aria-hidden="true"
                 className={cn(
                   'flex h-[18px] w-[18px] shrink-0 items-center justify-center',
-                  active ? 'text-accent' : 'text-muted',
+                  `tag-glyph-${colorIndex}`,
                 )}
               >
                 <TagIcon size={15} />
               </span>
-              <span className="min-w-0 flex-1 truncate">#{node.segment}</span>
+              <span className="min-w-0 flex-1 truncate">
+                <span className={`tag-glyph-${colorIndex}`}>#{node.segment}</span>
+              </span>
               {count > 0 && (
                 <span
                   className={cn(
@@ -309,6 +333,16 @@ export function SidebarContent({
           </li>
           <li>
             <NavRow
+              active={isViewActive(view, { kind: 'all' })}
+              icon={<ListChecks size={17} />}
+              label="All tasks"
+              count={allTasksCount}
+              onClick={() => go({ kind: 'all' })}
+              testId="nav-all"
+            />
+          </li>
+          <li>
+            <NavRow
               active={isViewActive(view, { kind: 'today' })}
               icon={<CalendarDays size={17} />}
               label="Today"
@@ -319,20 +353,20 @@ export function SidebarContent({
           </li>
           <li>
             <NavRow
-              active={isViewActive(view, { kind: 'week' })}
-              icon={<Columns3 size={17} />}
-              label="3 days"
-              onClick={() => go({ kind: 'week' })}
-              testId="nav-week"
-            />
-          </li>
-          <li>
-            <NavRow
               active={isViewActive(view, { kind: 'upcoming' })}
               icon={<CalendarRange size={17} />}
               label="Upcoming"
               onClick={() => go({ kind: 'upcoming' })}
               testId="nav-upcoming"
+            />
+          </li>
+          <li>
+            <NavRow
+              active={isViewActive(view, { kind: 'calendar' })}
+              icon={<Calendar size={17} />}
+              label="Calendar"
+              onClick={() => go({ kind: 'calendar' })}
+              testId="nav-calendar"
             />
           </li>
           <li>
@@ -399,6 +433,19 @@ export function SidebarContent({
           Local-first. Export backups regularly.
         </p>
       </div>
+      {colorMenu && (
+        <TagColorMenu
+          tag={colorMenu.tag}
+          x={colorMenu.x}
+          y={colorMenu.y}
+          selectedColor={data.tagColors[colorMenu.tag] ?? null}
+          onSelect={(colorIndex) => {
+            tasksContext?.setTagColor(colorMenu.tag, colorIndex);
+            setColorMenu(null);
+          }}
+          onClose={() => setColorMenu(null)}
+        />
+      )}
     </div>
   );
 }

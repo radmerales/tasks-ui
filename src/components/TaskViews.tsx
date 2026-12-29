@@ -1,21 +1,26 @@
 import {
+  Calendar,
   CalendarDays,
   CalendarRange,
+  ChevronLeft,
+  ChevronRight,
   CircleCheck,
-  Columns3,
   Inbox,
+  ListChecks,
   Plus,
   Tag as TagIcon,
 } from 'lucide-react';
 import { useCallback, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import {
+  addMonths,
   formatHeaderDate,
+  formatMonthYear,
   formatUpcomingHeading,
   formatWeekdayDate,
+  startOfMonth,
 } from '../lib/dates';
 import {
-  getBacklogTasks,
   getTasksForView,
   groupTasksByDate,
   splitTodayTasks,
@@ -23,13 +28,15 @@ import {
 import type { AppData, Task, TaskDropPosition, View } from '../types';
 import { EmptyState } from './EmptyState';
 import { Kbd } from './Kbd';
+import { CalendarView } from './CalendarView';
 import { TaskRow, type TaskDropTarget } from './TaskRow';
-import { WeekBoard } from './WeekBoard';
 
 interface ViewHeaderProps {
   data: AppData;
   view: View;
   today: string;
+  calendarMonth?: string;
+  onCalendarMonthChange?: (month: string) => void;
 }
 
 interface ViewInfo {
@@ -50,9 +57,20 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
     case 'inbox':
       return {
         title: 'Inbox',
-        subtitle: tasks.length === 0 ? 'Nothing open' : `${countLabel} open`,
+        subtitle: tasks.length === 0 ? 'No untagged tasks' : `${countLabel} untagged`,
         icon: <Inbox size={17} aria-hidden="true" />,
       };
+    case 'all': {
+      const openCount = tasks.filter((task) => task.status !== 'done').length;
+      return {
+        title: 'All tasks',
+        subtitle:
+          tasks.length === 0
+            ? 'No tasks yet'
+            : `${countLabel} · ${openCount} open`,
+        icon: <ListChecks size={17} aria-hidden="true" />,
+      };
+    }
     case 'today': {
       const overdue = splitTodayTasks(tasks, today).overdue.length;
       return {
@@ -66,26 +84,17 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
         icon: <CalendarDays size={17} aria-hidden="true" />,
       };
     }
-    case 'week': {
-      const backlogCount = getBacklogTasks(data).length;
-      const scheduleLabel =
-        tasks.length === 0
-          ? 'Nothing in the next 3 days'
-          : `${countLabel} in the next 3 days`;
-      return {
-        title: '3 days',
-        subtitle:
-          backlogCount > 0
-            ? `${scheduleLabel} · ${pluralize(backlogCount, 'backlog task')}`
-            : scheduleLabel,
-        icon: <Columns3 size={17} aria-hidden="true" />,
-      };
-    }
     case 'upcoming':
       return {
         title: 'Upcoming',
         subtitle: tasks.length === 0 ? 'Nothing scheduled' : `${countLabel} scheduled`,
         icon: <CalendarRange size={17} aria-hidden="true" />,
+      };
+    case 'calendar':
+      return {
+        title: 'Calendar',
+        subtitle: tasks.length === 0 ? 'Nothing scheduled' : `${countLabel} scheduled`,
+        icon: <Calendar size={17} aria-hidden="true" />,
       };
     case 'completed':
       return {
@@ -102,11 +111,24 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
   }
 }
 
-export function ViewHeader({ data, view, today }: ViewHeaderProps) {
+export function ViewHeader({
+  data,
+  view,
+  today,
+  calendarMonth,
+  onCalendarMonthChange,
+}: ViewHeaderProps) {
   const info = describeView(data, view, today);
+  const showCalendarControls =
+    view.kind === 'calendar' && calendarMonth !== undefined && onCalendarMonthChange;
 
   return (
-    <header className="mb-5 flex items-end justify-between gap-4 md:mb-6">
+    <header
+      className={cn(
+        'mb-5 flex items-end justify-between gap-4 md:mb-6',
+        showCalendarControls && 'flex-wrap gap-y-2',
+      )}
+    >
       <div className="min-w-0">
         <div className="flex items-center gap-2.5">
           <span className="hidden text-muted sm:inline-flex" aria-hidden="true">
@@ -120,9 +142,51 @@ export function ViewHeader({ data, view, today }: ViewHeaderProps) {
           {info.subtitle}
         </p>
       </div>
-      <p className="hidden shrink-0 pb-1 text-[13px] font-medium text-faint sm:block">
-        {formatHeaderDate(today)}
-      </p>
+
+      {showCalendarControls ? (
+        <div
+          className="flex flex-wrap items-center gap-1.5 pb-0.5"
+          data-testid="calendar-toolbar"
+        >
+          <button
+            type="button"
+            onClick={() => onCalendarMonthChange(addMonths(calendarMonth, -1))}
+            aria-label="Previous month"
+            data-testid="calendar-prev-month"
+            className="icon-btn h-8 w-8 rounded-lg border border-line bg-canvas text-muted hover:border-line-strong hover:bg-hover hover:text-ink"
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onCalendarMonthChange(addMonths(calendarMonth, 1))}
+            aria-label="Next month"
+            data-testid="calendar-next-month"
+            className="icon-btn h-8 w-8 rounded-lg border border-line bg-canvas text-muted hover:border-line-strong hover:bg-hover hover:text-ink"
+          >
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+          <h2
+            aria-live="polite"
+            data-testid="calendar-month-heading"
+            className="mx-1 min-w-[132px] text-[15px] font-semibold tracking-[-0.01em] text-ink"
+          >
+            {formatMonthYear(calendarMonth)}
+          </h2>
+          <button
+            type="button"
+            onClick={() => onCalendarMonthChange(startOfMonth(today))}
+            data-testid="calendar-today-button"
+            className="btn btn-secondary h-8 px-3 text-xs"
+          >
+            Today
+          </button>
+        </div>
+      ) : (
+        <p className="hidden shrink-0 pb-1 text-[13px] font-medium text-faint sm:block">
+          {formatHeaderDate(today)}
+        </p>
+      )}
     </header>
   );
 }
@@ -246,6 +310,7 @@ interface TaskViewContentProps {
   data: AppData;
   view: View;
   today: string;
+  calendarMonth: string;
   onOpenTask: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task, reverse?: boolean) => void;
@@ -260,12 +325,14 @@ interface TaskViewContentProps {
     targetId?: string | null,
     position?: TaskDropPosition,
   ) => void;
+  onCalendarMonthChange: (month: string) => void;
 }
 
 export function TaskViewContent({
   data,
   view,
   today,
+  calendarMonth,
   onOpenTask,
   onAddSubtask,
   onToggleTask,
@@ -275,6 +342,7 @@ export function TaskViewContent({
   onOpenQuickAdd,
   onMoveTask,
   onMoveTaskToDate,
+  onCalendarMonthChange,
 }: TaskViewContentProps) {
   const tasks = getTasksForView(data, view, today);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -314,14 +382,17 @@ export function TaskViewContent({
     [onMoveTask],
   );
 
-  if (view.kind === 'week') {
+  if (view.kind === 'calendar') {
     return (
-      <WeekBoard
+      <CalendarView
         data={data}
         today={today}
+        monthCursor={calendarMonth}
+        onMonthChange={onCalendarMonthChange}
         onOpenTask={onOpenTask}
+        onAddSubtask={onAddSubtask}
         onToggleTask={onToggleTask}
-        onTagClick={onTagClick}
+        onRequestDeleteTask={onRequestDeleteTask}
         onMoveTask={onMoveTask}
         onMoveTaskToDate={onMoveTaskToDate}
       />
@@ -366,13 +437,23 @@ export function TaskViewContent({
             description={
               isBrandNew
                 ? 'Capture your first task, tag it with #, and plan your day. Everything stays in this browser.'
-                : 'Nothing is waiting in your inbox. Add a task when something comes up.'
+                : 'Untagged tasks land here. Tagged tasks are available under All tasks or their tags.'
             }
           >
             <AddButton />
           </EmptyState>
         );
       }
+      case 'all':
+        return (
+          <EmptyState
+            icon={<ListChecks size={27} strokeWidth={1.6} />}
+            title="No tasks yet"
+            description="Add a task to get started. It will appear here along with every tagged and completed task."
+          >
+            <AddButton />
+          </EmptyState>
+        );
       case 'today':
         return (
           <EmptyState
@@ -416,6 +497,7 @@ export function TaskViewContent({
 
   switch (view.kind) {
     case 'inbox':
+    case 'all':
     case 'tag':
       return <TaskRows {...rowProps} tasks={tasks} />;
 

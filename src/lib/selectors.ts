@@ -1,7 +1,7 @@
 import { LIMITS, MAX_SUBTASK_DEPTH } from './constants';
-import { getNextDays, isValidDateString } from './dates';
+import { isValidDateString } from './dates';
 import { isTaskDone, isTaskOpen } from './task-status';
-import { normalizeTagName } from './tags';
+import { normalizeTagName, sanitizeTagColors } from './tags';
 import type { AppData, Task, View } from '../types';
 
 /** True when a tag equals the selected tag or lives beneath it with `/` nesting. */
@@ -9,9 +9,16 @@ export function tagMatches(tags: string[], tag: string): boolean {
   return tags.some((entry) => entry === tag || entry.startsWith(`${tag}/`));
 }
 
-/** Open root tasks across the workspace. Subtasks live under their parents. */
+/** Open untagged root tasks in the Inbox. Subtasks live under their parents. */
 export function getInboxOpenCount(data: AppData): number {
-  return data.tasks.filter((task) => task.parentId === null && isTaskOpen(task)).length;
+  return data.tasks.filter(
+    (task) => task.parentId === null && isTaskOpen(task) && task.tags.length === 0,
+  ).length;
+}
+
+/** Total root tasks across every tag and status. */
+export function getAllTasksCount(data: AppData): number {
+  return data.tasks.filter((task) => task.parentId === null).length;
 }
 
 /** Open tasks (including dated subtasks) that are due today or overdue. */
@@ -23,13 +30,6 @@ export function getTodayCount(tasks: Task[], today: string): number {
 
 export function getCompletedCount(tasks: Task[]): number {
   return tasks.filter((task) => task.parentId === null && isTaskDone(task)).length;
-}
-
-/** Open root tasks waiting in the backlog (no due date), in manual order. */
-export function getBacklogTasks(data: AppData): Task[] {
-  return data.tasks
-    .filter((task) => task.parentId === null && isTaskOpen(task) && task.dueDate === null)
-    .sort(sortByOrder);
 }
 
 function sortByOrder(a: Task, b: Task): number {
@@ -47,9 +47,9 @@ function sortByDueThenOrder(a: Task, b: Task): number {
 
 /**
  * Returns the tasks that belong to a view, already in display order.
- * Inbox, tags, and completed keep subtasks nested under their parents. Dated views
- * (Today, 3 days, Upcoming) also include dated subtasks as standalone entries in
- * addition to rendering them under their parents.
+ * Inbox (untagged), All tasks, tags, and completed keep subtasks nested under their parents. Dated views
+ * (Today, Upcoming) also include dated subtasks as standalone entries in addition
+ * to rendering them under their parents.
  * Callers pass today's local date so date logic stays deterministic and testable.
  */
 export function getTasksForView(data: AppData, view: View, today: string): Task[] {
@@ -57,25 +57,31 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
 
   switch (view.kind) {
     case 'inbox':
-      return roots.filter(isTaskOpen).sort(sortByOrder);
+      return roots
+        .filter((task) => isTaskOpen(task) && task.tags.length === 0)
+        .sort(sortByOrder);
+    case 'all': {
+      const open = roots.filter(isTaskOpen).sort(sortByOrder);
+      const done = roots
+        .filter(isTaskDone)
+        .sort((a, b) =>
+          (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt),
+        );
+      return [...open, ...done];
+    }
     case 'today':
       return data.tasks
         .filter(
           (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
         )
         .sort(sortByDueThenOrder);
-    case 'week': {
-      const nextDays = new Set(getNextDays(today, 3));
-      return data.tasks
-        .filter(
-          (task) =>
-            isTaskOpen(task) && task.dueDate !== null && nextDays.has(task.dueDate),
-        )
-        .sort(sortByDueThenOrder);
-    }
     case 'upcoming':
       return data.tasks
         .filter((task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate > today)
+        .sort(sortByDueThenOrder);
+    case 'calendar':
+      return roots
+        .filter((task) => task.dueDate !== null)
         .sort(sortByDueThenOrder);
     case 'completed':
       return roots
@@ -117,16 +123,15 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
 
   switch (view.kind) {
     case 'inbox':
-      return isTaskOpen(task);
+      return isTaskOpen(task) && task.tags.length === 0;
+    case 'all':
+      return true;
     case 'today':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today;
-    case 'week':
-      return (
-        isTaskOpen(task) &&
-        (task.dueDate === null || getNextDays(today, 3).includes(task.dueDate))
-      );
     case 'upcoming':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate > today;
+    case 'calendar':
+      return task.dueDate !== null;
     case 'completed':
       return isTaskDone(task);
     case 'tag':
@@ -177,16 +182,31 @@ export function sanitizeData(data: AppData): AppData {
     if (uniqueTasks.length >= LIMITS.tasks) break;
   }
 
-  const baseTasks = uniqueTasks.map((task) => ({
-    ...task,
-    title: task.title.trim() || 'Untitled task',
-    description: (task.description ?? '').slice(0, LIMITS.taskDescription),
-    parentId:
-      typeof task.parentId === 'string' && task.parentId.length > 0 ? task.parentId : null,
-    dueDate: task.dueDate === null || isValidDateString(task.dueDate) ? task.dueDate : null,
-    tags: cleanTags(task.tags),
-    completedAt: validTimestampOrNull(task.completedAt),
-  }));
+  const baseTasks = uniqueTasks.map((task) => {
+    const dueDate =
+      task.dueDate !== null && isValidDateString(task.dueDate) ? task.dueDate : null;
+    const rawEndDate =
+      task.endDate !== undefined && task.endDate !== null && isValidDateString(task.endDate)
+        ? task.endDate
+        : null;
+    const endDate =
+      dueDate === null || rawEndDate === null
+        ? null
+        : rawEndDate < dueDate
+          ? dueDate
+          : rawEndDate;
+    return {
+      ...task,
+      title: task.title.trim() || 'Untitled task',
+      description: (task.description ?? '').slice(0, LIMITS.taskDescription),
+      parentId:
+        typeof task.parentId === 'string' && task.parentId.length > 0 ? task.parentId : null,
+      dueDate,
+      endDate,
+      tags: cleanTags(task.tags),
+      completedAt: validTimestampOrNull(task.completedAt),
+    };
+  });
 
   const byId = new Map(baseTasks.map((task) => [task.id, task]));
   const effectiveParent = new Map<string, string | null>();
@@ -314,5 +334,6 @@ export function sanitizeData(data: AppData): AppData {
   return {
     version: data.version,
     tasks: baseTasks.map((task) => normalized.get(task.id) as Task),
+    tagColors: sanitizeTagColors(data.tagColors),
   };
 }

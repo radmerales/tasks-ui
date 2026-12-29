@@ -4,7 +4,7 @@ import { LIMITS } from './constants';
 import { isValidDateString } from './dates';
 import { createId } from './ids';
 import { sanitizeData } from './selectors';
-import { normalizeTagName } from './tags';
+import { normalizeTagName, TAG_COLOR_COUNT } from './tags';
 
 const idSchema = z
   .string()
@@ -26,6 +26,11 @@ const tagSchema = z
     'Tags must be lowercase letters, numbers, hyphens, underscores, or nested with /',
   );
 
+const tagColorsSchema = z.record(
+  tagSchema,
+  z.number().int().min(0).max(TAG_COLOR_COUNT - 1),
+);
+
 /** Subtasks as they were stored inside a parent task in backup version 1. */
 const legacySubtaskSchema = z
   .object({
@@ -46,6 +51,11 @@ const taskCoreFields = {
     .string()
     .nullable()
     .refine((value) => value === null || isValidDateString(value), 'Invalid due date'),
+  endDate: z
+    .string()
+    .nullable()
+    .refine((value) => value === null || isValidDateString(value), 'Invalid end date')
+    .optional(),
   // Current tasks use status; older backups use a completed boolean. Both are accepted.
   status: z.enum(TASK_STATUSES).optional(),
   completed: z.boolean().optional(),
@@ -112,6 +122,7 @@ const rawAppDataV1Schema = z
     version: z.literal(1),
     tasks: z.array(rawV1TaskSchema).max(LIMITS.tasks),
     lists: z.array(listSchema).min(1).max(200),
+    tagColors: tagColorsSchema.optional(),
   })
   .strict()
   .superRefine((raw, ctx) => {
@@ -127,6 +138,7 @@ const rawAppDataV2Schema = z
     version: z.literal(2),
     tasks: z.array(rawV2TaskSchema).max(LIMITS.tasks),
     lists: z.array(listSchema).min(1).max(200),
+    tagColors: tagColorsSchema.optional(),
   })
   .strict();
 
@@ -134,6 +146,7 @@ const rawAppDataV3Schema = z
   .object({
     version: z.literal(3),
     tasks: z.array(rawV3TaskSchema).max(LIMITS.tasks),
+    tagColors: tagColorsSchema.optional(),
   })
   .strict();
 
@@ -158,6 +171,7 @@ function upgradeTask(raw: RawV1Task | RawV2Task | RawV3Task, parentId: string | 
     description: raw.description,
     tags: [...raw.tags],
     dueDate: raw.dueDate,
+    endDate: raw.endDate ?? null,
     parentId,
     status,
     completedAt,
@@ -176,6 +190,7 @@ function flattenLegacySubtasks(rawTask: RawV1Task): Task[] {
       description: '',
       tags: [],
       dueDate: null,
+      endDate: null,
       parentId: rawTask.id,
       status,
       completedAt: status === 'done' ? (subtask.completedAt ?? rawTask.updatedAt) : null,
@@ -197,6 +212,7 @@ function migrateAppData(raw: RawAppData): AppData {
     return {
       version: DATA_VERSION,
       tasks: raw.tasks.map((task) => upgradeTask(task, task.parentId)),
+      tagColors: raw.tagColors ?? {},
     };
   }
 
@@ -204,6 +220,7 @@ function migrateAppData(raw: RawAppData): AppData {
     return {
       version: DATA_VERSION,
       tasks: raw.tasks.map((task) => upgradeTask(task, task.parentId)),
+      tagColors: raw.tagColors ?? {},
     };
   }
 
@@ -226,7 +243,7 @@ function migrateAppData(raw: RawAppData): AppData {
     }
   }
 
-  return { version: DATA_VERSION, tasks };
+  return { version: DATA_VERSION, tasks, tagColors: raw.tagColors ?? {} };
 }
 
 export const appDataSchema = rawAppDataSchema.transform(migrateAppData);
@@ -260,6 +277,7 @@ export function createBackup(data: AppData, now: Date = new Date()): BackupFile 
     exportedAt: now.toISOString(),
     data: {
       version: DATA_VERSION,
+      tagColors: { ...data.tagColors },
       tasks: data.tasks.map((task) => ({
         ...task,
         tags: [...task.tags],

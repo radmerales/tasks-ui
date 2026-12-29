@@ -1,6 +1,6 @@
 import { openDB } from 'idb';
 import type { VaultMeta } from './crypto';
-import type { ClockState, TaskRecord } from './merge';
+import type { ClockState, FieldVersion, TaskRecord } from './merge';
 
 const DB_NAME = 'tasks-ui-sync';
 const DB_VERSION = 1;
@@ -11,6 +11,7 @@ export interface PersistedSyncState {
   deviceId: string;
   clock: ClockState;
   records: Record<string, TaskRecord>;
+  tagColors: FieldVersion<Record<string, number>> | null;
   baseGeneration: number;
   baseRevision: number;
   baseHash: string | null;
@@ -42,6 +43,7 @@ export async function loadSyncState(userId: string): Promise<PersistedSyncState 
   const state = await db.get(STORE, userId);
   if (!state) return null;
   if (state.ownerUserId !== userId) return null;
+  if (!('tagColors' in state)) state.tagColors = null;
   return state;
 }
 
