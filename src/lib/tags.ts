@@ -139,7 +139,61 @@ export function summarizeTags(tasks: Task[]): TagSummary[] {
 
 export const TAG_COLOR_COUNT = 8;
 
-export function tagColorIndex(tag: string): number {
+/** Human-readable names for each palette tone, used as accessible labels. */
+export const TAG_COLOR_NAMES = [
+  'Red',
+  'Orange',
+  'Green',
+  'Teal',
+  'Blue',
+  'Purple',
+  'Pink',
+  'Gray',
+] as const;
+
+function isValidTagColor(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value < TAG_COLOR_COUNT
+  );
+}
+
+/** Keeps only valid tag names and palette indexes from stored or imported colors. */
+export function sanitizeTagColors(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const colors: Record<string, number> = {};
+  let count = 0;
+  for (const [rawTag, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 1000) break;
+    const tag = normalizeTagName(rawTag);
+    if (!tag || !isValidTagColor(value)) continue;
+    colors[tag] = value;
+    count += 1;
+  }
+  return colors;
+}
+
+/**
+ * Resolves a tag's palette color, preferring an explicit override and then
+ * inheriting from a parent tag such as `work` for `work/client`.
+ */
+export function tagColorIndex(
+  tag: string,
+  overrides?: Record<string, number>,
+): number {
+  if (overrides) {
+    let path = tag;
+    while (path) {
+      const override = overrides[path];
+      if (isValidTagColor(override)) return override;
+      const slash = path.lastIndexOf('/');
+      if (slash < 0) break;
+      path = path.slice(0, slash);
+    }
+  }
+
   let hash = 0;
   for (let i = 0; i < tag.length; i += 1) {
     hash = (hash * 31 + tag.charCodeAt(i)) >>> 0;

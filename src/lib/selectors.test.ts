@@ -22,6 +22,7 @@ function makeTask(overrides: Partial<Task>): Task {
     description: '',
     tags: [],
     dueDate: null,
+    endDate: null,
     parentId: null,
     status: 'todo',
     completedAt: null,
@@ -136,6 +137,15 @@ describe('view selectors', () => {
     expect(taskMatchesView(todayTask, { kind: 'tag', tag: 'home' }, TODAY)).toBe(false);
     expect(taskMatchesView(todayTask, { kind: 'inbox' }, TODAY)).toBe(true);
 
+    expect(taskMatchesView(todayTask, { kind: 'calendar' }, TODAY)).toBe(true);
+    expect(
+      taskMatchesView(
+        data.tasks.find((task) => task.id === 'sample-dentist')!,
+        { kind: 'calendar' },
+        TODAY,
+      ),
+    ).toBe(false);
+
     const nested = makeTask({ id: 'nested', tags: ['work/client'] });
     expect(taskMatchesView(nested, { kind: 'tag', tag: 'work' }, TODAY)).toBe(true);
     expect(taskMatchesView(nested, { kind: 'tag', tag: 'work/client' }, TODAY)).toBe(true);
@@ -147,6 +157,7 @@ describe('sanitization', () => {
   it('repairs persisted data safely without lists', () => {
     const cleaned = sanitizeData({
       version: DATA_VERSION,
+      tagColors: { work: 2, bad: 99, 'Bad Tag': 1 },
       tasks: [
         makeTask({
           id: 'dup',
@@ -166,13 +177,33 @@ describe('sanitization', () => {
     });
     expect(cleaned.tasks[1]?.dueDate).toBeNull();
     expect(cleaned.tasks[2]?.title).toBe('Untitled task');
+    expect(cleaned.tagColors).toEqual({ work: 2 });
     expect('lists' in cleaned).toBe(false);
+  });
+
+  it('sanitizes optional end dates and keeps ranges ordered', () => {
+    const cleaned = sanitizeData({
+      version: DATA_VERSION,
+      tagColors: {},
+      tasks: [
+        makeTask({ id: 'range', dueDate: TODAY, endDate: addDays(TODAY, 3) }),
+        makeTask({ id: 'clamped', dueDate: TODAY, endDate: addDays(TODAY, -2) }),
+        makeTask({ id: 'orphan-end', dueDate: null, endDate: TODAY }),
+        makeTask({ id: 'bad-end', dueDate: TODAY, endDate: '2026-02-30' }),
+      ],
+    });
+    const byId = new Map(cleaned.tasks.map((task) => [task.id, task]));
+    expect(byId.get('range')?.endDate).toBe(addDays(TODAY, 3));
+    expect(byId.get('clamped')?.endDate).toBe(TODAY);
+    expect(byId.get('orphan-end')?.endDate).toBeNull();
+    expect(byId.get('bad-end')?.endDate).toBeNull();
   });
 
   it('repairs task hierarchies and done cascades when sanitizing', () => {
     const now = '2026-12-27T10:00:00.000Z';
     const cleaned = sanitizeData({
       version: DATA_VERSION,
+      tagColors: {},
       tasks: [
         makeTask({ id: 'root', title: 'Root' }),
         makeTask({
@@ -219,7 +250,7 @@ describe('sanitization', () => {
         order: index,
       }),
     );
-    const cleaned = sanitizeData({ version: DATA_VERSION, tasks });
+    const cleaned = sanitizeData({ version: DATA_VERSION, tagColors: {}, tasks });
     const byId = new Map(cleaned.tasks.map((task) => [task.id, task]));
 
     expect(byId.get('level-0')?.parentId).toBeNull();

@@ -10,12 +10,12 @@ import {
 } from 'react';
 import { appDataSchema } from './backup';
 import { BROADCAST_CHANNEL, LIMITS, MAX_SUBTASK_DEPTH } from './constants';
-import { isValidDateString } from './dates';
+import { addDays, daysBetween, isValidDateString } from './dates';
 import { canMoveTask, getSubtreeIds, getSubtreeTasks, getTaskDepth } from './hierarchy';
 import { createId } from './ids';
 import { sanitizeData } from './selectors';
 import { createIndexedDbStorage, type StorageAdapter } from './storage';
-import { normalizeTagName } from './tags';
+import { normalizeTagName, TAG_COLOR_COUNT } from './tags';
 import {
   DATA_VERSION,
   type AppData,
@@ -33,6 +33,7 @@ export function createEmptyData(): AppData {
   return {
     version: DATA_VERSION,
     tasks: [],
+    tagColors: {},
   };
 }
 
@@ -57,6 +58,19 @@ function cleanTitle(raw: string): string | null {
   return title.slice(0, LIMITS.taskTitle);
 }
 
+/** Keeps endDate valid and on or after the start date; endDate requires a start date. */
+function normalizeEndDate(dueDate: string | null, endDate: string | null | undefined): string | null {
+  if (dueDate === null || !isValidDateString(endDate)) return null;
+  return endDate < dueDate ? dueDate : endDate;
+}
+
+/** Shifts an explicit end date by the same span when the start date moves. */
+function shiftEndDate(task: Task, newStart: string | null): string | null {
+  if (newStart === null || task.endDate === null || task.dueDate === null) return null;
+  const span = Math.max(0, daysBetween(task.dueDate, task.endDate));
+  return addDays(newStart, span);
+}
+
 function sortRootSiblings(a: Task, b: Task): number {
   if (a.order !== b.order) return b.order - a.order;
   const created = a.createdAt.localeCompare(b.createdAt);
@@ -71,6 +85,7 @@ function buildMove(
   targetId: string,
   position: TaskDropPosition,
   dueDateOverride?: string | null,
+  endDateOverride?: string | null,
 ): { tasks: Task[]; snapshot: Task[] } | null {
   if (!canMoveTask(previous.tasks, taskId, targetId, position)) return null;
 
@@ -85,6 +100,16 @@ function buildMove(
     parentId: destinationParentId,
     tags: destinationParentId === null ? task.tags : [],
     dueDate: dueDateOverride !== undefined ? dueDateOverride : task.dueDate,
+    endDate:
+      endDateOverride !== undefined
+        ? normalizeEndDate(
+            dueDateOverride !== undefined ? dueDateOverride : task.dueDate,
+            endDateOverride,
+          )
+        : normalizeEndDate(
+            dueDateOverride !== undefined ? dueDateOverride : task.dueDate,
+            task.endDate,
+          ),
     updatedAt: now,
   };
 
@@ -130,6 +155,7 @@ function buildMove(
       (updated.parentId === entry.parentId &&
         updated.order === entry.order &&
         updated.dueDate === entry.dueDate &&
+        updated.endDate === entry.endDate &&
         updated.tags.length === entry.tags.length &&
         updated.tags.every((tag, index) => tag === entry.tags[index]))
     ) {
@@ -174,6 +200,8 @@ export interface TaskContextValue {
   /** Restores hierarchy/order/root fields from a move snapshot without overwriting unrelated edits. */
   restoreTaskPlacements(snapshot: Task[]): boolean;
   replaceData(data: AppData): void;
+  /** Sets a tag's palette color, or removes the override when colorIndex is null. */
+  setTagColor(tag: string, colorIndex: number | null): boolean;
 }
 
 const TaskContext = createContext<TaskContextValue | null>(null);
@@ -304,12 +332,17 @@ export function TaskProvider({
         previous.tasks
           .filter((task) => task.parentId === null)
           .reduce((max, task) => Math.max(max, task.order), 0) + 1;
+      const dueDate = isValidDateString(draft.dueDate) ? draft.dueDate : null;
       const task: Task = {
         id: createId(),
         title,
         description: (draft.description ?? '').slice(0, LIMITS.taskDescription),
         tags: cleanTags(draft.tags),
-        dueDate: isValidDateString(draft.dueDate) ? draft.dueDate : null,
+        dueDate,
+        endDate: normalizeEndDate(
+          dueDate,
+          isValidDateString(draft.endDate) ? draft.endDate : null,
+        ),
         parentId: null,
         status: 'todo',
         completedAt: null,
@@ -346,6 +379,7 @@ export function TaskProvider({
         description: '',
         tags: [],
         dueDate: isValidDateString(dueDate) ? dueDate : null,
+        endDate: null,
         parentId,
         status: 'todo',
         completedAt: null,
@@ -371,6 +405,18 @@ export function TaskProvider({
 
       const isSubtask = existing.parentId !== null;
       const now = new Date().toISOString();
+      const dueDate =
+        patch.dueDate !== undefined
+          ? isValidDateString(patch.dueDate)
+            ? patch.dueDate
+            : null
+          : existing.dueDate;
+      const rawEndDate =
+        patch.endDate !== undefined
+          ? isValidDateString(patch.endDate)
+            ? patch.endDate
+            : null
+          : existing.endDate;
       const updated: Task = {
         ...existing,
         title: nextTitle,
@@ -384,12 +430,8 @@ export function TaskProvider({
           : patch.tags !== undefined
             ? cleanTags(patch.tags)
             : existing.tags,
-        dueDate:
-          patch.dueDate !== undefined
-            ? isValidDateString(patch.dueDate)
-              ? patch.dueDate
-              : null
-            : existing.dueDate,
+        dueDate,
+        endDate: normalizeEndDate(dueDate, rawEndDate),
         updatedAt: now,
       };
 
@@ -509,6 +551,10 @@ export function TaskProvider({
           parentId,
           tags: parentId === null ? cleanTags(task.tags) : [],
           dueDate: isValidDateString(task.dueDate) ? task.dueDate : null,
+          endDate: normalizeEndDate(
+            isValidDateString(task.dueDate) ? task.dueDate : null,
+            task.endDate,
+          ),
         };
       });
 
@@ -541,11 +587,13 @@ export function TaskProvider({
       const task = previous.tasks.find((entry) => entry.id === taskId);
       if (!task || task.status === 'done') return null;
 
+      const nextEndDate = shiftEndDate(task, dueDate);
+
       // Subtasks keep their checklist position and only move to the dropped date.
       if (task.parentId !== null) {
-        if (task.dueDate === dueDate) return null;
+        if (task.dueDate === dueDate && task.endDate === nextEndDate) return null;
         const now = new Date().toISOString();
-        const updated: Task = { ...task, dueDate, updatedAt: now };
+        const updated: Task = { ...task, dueDate, endDate: nextEndDate, updatedAt: now };
         mutate((prev) => ({
           ...prev,
           tasks: prev.tasks.map((entry) => (entry.id === taskId ? updated : entry)),
@@ -564,7 +612,7 @@ export function TaskProvider({
           return null;
         }
         const dropPosition = position === 'inside' ? 'after' : position;
-        const result = buildMove(previous, taskId, targetId, dropPosition, dueDate);
+        const result = buildMove(previous, taskId, targetId, dropPosition, dueDate, nextEndDate);
         if (!result) return null;
         mutate(() => ({ ...previous, tasks: result.tasks }));
         return result.snapshot;
@@ -582,15 +630,15 @@ export function TaskProvider({
       const lastRoot = dayRoots[dayRoots.length - 1];
 
       if (lastRoot) {
-        const result = buildMove(previous, taskId, lastRoot.id, 'after', dueDate);
+        const result = buildMove(previous, taskId, lastRoot.id, 'after', dueDate, nextEndDate);
         if (!result) return null;
         mutate(() => ({ ...previous, tasks: result.tasks }));
         return result.snapshot;
       }
 
-      if (task.dueDate === dueDate) return null;
+      if (task.dueDate === dueDate && task.endDate === nextEndDate) return null;
       const now = new Date().toISOString();
-      const updated: Task = { ...task, dueDate, updatedAt: now };
+      const updated: Task = { ...task, dueDate, endDate: nextEndDate, updatedAt: now };
       mutate((prev) => ({
         ...prev,
         tasks: prev.tasks.map((entry) => (entry.id === taskId ? updated : entry)),
@@ -613,6 +661,7 @@ export function TaskProvider({
             task.parentId === original.parentId &&
             task.order === original.order &&
             task.dueDate === original.dueDate &&
+            task.endDate === original.endDate &&
             task.updatedAt === original.updatedAt &&
             task.tags.length === original.tags.length &&
             task.tags.every((tag, index) => tag === original.tags[index])
@@ -626,6 +675,7 @@ export function TaskProvider({
             order: original.order,
             tags: original.tags,
             dueDate: original.dueDate,
+            endDate: original.endDate,
             updatedAt: original.updatedAt,
           };
         });
@@ -639,6 +689,37 @@ export function TaskProvider({
   const replaceData = useCallback(
     (next: AppData) => {
       mutate(() => sanitizeData(next));
+    },
+    [mutate],
+  );
+
+  const setTagColor = useCallback(
+    (rawTag: string, colorIndex: number | null): boolean => {
+      const tag = normalizeTagName(rawTag);
+      if (!tag) return false;
+      if (
+        colorIndex !== null &&
+        (!Number.isInteger(colorIndex) ||
+          colorIndex < 0 ||
+          colorIndex >= TAG_COLOR_COUNT)
+      ) {
+        return false;
+      }
+
+      const current = dataRef.current.tagColors ?? {};
+      if (colorIndex === null) {
+        if (!(tag in current)) return false;
+        const { [tag]: _removed, ...rest } = current;
+        mutate((prev) => ({ ...prev, tagColors: rest }));
+        return true;
+      }
+
+      if (current[tag] === colorIndex) return false;
+      mutate((prev) => ({
+        ...prev,
+        tagColors: { ...(prev.tagColors ?? {}), [tag]: colorIndex },
+      }));
+      return true;
     },
     [mutate],
   );
@@ -665,6 +746,7 @@ export function TaskProvider({
       moveTaskToDate,
       restoreTaskPlacements,
       replaceData,
+      setTagColor,
     }),
     [
       addSubtask,
@@ -681,6 +763,7 @@ export function TaskProvider({
       restoreTaskPlacements,
       restoreTaskStatuses,
       restoreTasks,
+      setTagColor,
       setTaskStatus,
       storageWarning,
       updateTask,
@@ -696,4 +779,9 @@ export function useTasks(): TaskContextValue {
     throw new Error('useTasks must be used within a TaskProvider');
   }
   return context;
+}
+
+/** Like useTasks, but returns null outside a provider (useful for leaf components). */
+export function useOptionalTasks(): TaskContextValue | null {
+  return useContext(TaskContext);
 }

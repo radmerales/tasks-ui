@@ -24,6 +24,7 @@ function task(id: string, overrides: Partial<Task> = {}): Task {
     description: '',
     tags: [],
     dueDate: null,
+    endDate: null,
     parentId: null,
     status: 'todo',
     completedAt: null,

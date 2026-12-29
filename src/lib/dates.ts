@@ -77,6 +77,38 @@ export function addMonths(date: string, months: number): string {
   return `${targetYear}-${pad2(targetMonth + 1)}-${pad2(Math.min(parts.day, lastDay))}`;
 }
 
+/** The first local calendar day of the month containing `date`. */
+export function startOfMonth(date: string): string {
+  const parts = parseDateParts(date);
+  if (!parts) throw new Error(`Invalid date: ${date}`);
+  return `${parts.year}-${pad2(parts.month)}-01`;
+}
+
+/** Month and year heading, e.g. "December 2026". */
+export function formatMonthYear(date: string): string {
+  const parts = parseDateParts(date);
+  if (!parts) throw new Error(`Invalid date: ${date}`);
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(parts.year, parts.month - 1, 1)));
+}
+
+/**
+ * Every date shown in a month grid, Sunday-first. Months that need six weeks
+ * include the trailing dates from the next month so every cell is filled.
+ */
+export function getMonthGridDates(monthStart: string): string[] {
+  const parts = parseDateParts(monthStart);
+  if (!parts) throw new Error(`Invalid date: ${monthStart}`);
+  const first = `${parts.year}-${pad2(parts.month)}-01`;
+  const firstWeekday = new Date(Date.UTC(parts.year, parts.month - 1, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(parts.year, parts.month, 0)).getUTCDate();
+  const total = firstWeekday + daysInMonth <= 35 ? 35 : 42;
+  return Array.from({ length: total }, (_, index) => addDays(first, index - firstWeekday));
+}
+
 /** Upcoming Saturday, or today when the date already falls on a weekend day. */
 export function upcomingWeekendDate(date: string): string {
   const parts = parseDateParts(date);
@@ -176,6 +208,17 @@ export function formatDueLabel(date: string, today: string): string {
     }).format(asUtcDate(date));
   }
   return formatShortDate(date, today);
+}
+
+/** Due/start label for a single date or a multi-day start-to-end range. */
+export function formatDateRangeLabel(
+  start: string,
+  end: string | null,
+  today: string,
+): string {
+  if (!end || end <= start) return formatDueLabel(start, today);
+  const startLabel = start === today ? 'Today' : formatShortDate(start, today);
+  return `${startLabel} – ${formatShortDate(end, start)}`;
 }
 
 /** Heading used when grouping upcoming tasks by day. */

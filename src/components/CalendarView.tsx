@@ -1,0 +1,829 @@
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { cn } from '../lib/cn';
+import {
+  addDays,
+  addMonths,
+  daysBetween,
+  formatDayNumber,
+  formatMonthYear,
+  getMonthGridDates,
+  startOfMonth,
+} from '../lib/dates';
+import { useTasks } from '../lib/store';
+import { tagColorIndex } from '../lib/tags';
+import {
+  statusActionLabel,
+  statusLabel,
+  statusPreviousActionLabel,
+} from '../lib/task-status';
+import type { AppData, Task, TaskDropPosition } from '../types';
+
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const BAR_TOP = 34;
+const BAR_SLOT_HEIGHT = 24;
+const BAR_HEIGHT = 22;
+
+interface CalendarViewProps {
+  data: AppData;
+  today: string;
+  onOpenTask: (task: Task) => void;
+  onToggleTask: (task: Task, reverse?: boolean) => void;
+  onMoveTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
+  onMoveTaskToDate: (
+    taskId: string,
+    dueDate: string | null,
+    targetId?: string | null,
+    position?: TaskDropPosition,
+  ) => void;
+}
+
+type CalendarDropTarget =
+  | { kind: 'task'; taskId: string; date: string; position: 'before' | 'after' }
+  | { kind: 'day'; date: string }
+  | null;
+
+type ResizeEdge = 'start' | 'end';
+
+interface ResizePreview {
+  taskId: string;
+  dueDate: string;
+  endDate: string | null;
+}
+
+interface TaskSegment {
+  task: Task;
+  weekIndex: number;
+  startCol: number;
+  endCol: number;
+  lane: number;
+  continuesLeft: boolean;
+  continuesRight: boolean;
+}
+
+function effectiveEndDate(task: Task): string | null {
+  if (task.dueDate === null) return null;
+  if (task.endDate === null || task.endDate < task.dueDate) return task.dueDate;
+  return task.endDate;
+}
+
+/** Maps a dragged edge to the resulting inclusive start/end range. */
+function rangeForResize(
+  task: Task,
+  edge: ResizeEdge,
+  targetDate: string,
+): { dueDate: string; endDate: string | null } {
+  const start = task.dueDate as string;
+  const end = effectiveEndDate(task) ?? start;
+
+  if (edge === 'start') {
+    if (targetDate >= end) {
+      if (targetDate === end && task.endDate !== null && task.endDate > start) {
+        return { dueDate: end, endDate: null };
+      }
+      return { dueDate: start, endDate: task.endDate };
+    }
+    if (targetDate === start) {
+      return { dueDate: start, endDate: task.endDate };
+    }
+    if (task.endDate !== null && task.endDate > start) {
+      return { dueDate: targetDate, endDate: task.endDate };
+    }
+    return { dueDate: targetDate, endDate: start };
+  }
+
+  if (targetDate <= start) {
+    return { dueDate: start, endDate: null };
+  }
+  return { dueDate: start, endDate: targetDate };
+}
+
+interface CalendarTaskBarProps {
+  task: Task;
+  colorIndex: number | null;
+  draggedTaskId: string | null;
+  activeDrop: 'before' | 'after' | null;
+  isResizing: boolean;
+  continuesLeft: boolean;
+  continuesRight: boolean;
+  showStartHandle: boolean;
+  showEndHandle: boolean;
+  onOpen: (task: Task) => void;
+  onToggle: (task: Task, reverse?: boolean) => void;
+  onDragStartBar: (event: DragEvent<HTMLElement>, task: Task) => void;
+  onDragEndBar: () => void;
+  onDragOverBar: (
+    event: DragEvent<HTMLElement>,
+    task: Task,
+    position: 'before' | 'after',
+  ) => void;
+  onDragLeaveBar: (event: DragEvent<HTMLElement>, task: Task) => void;
+  onDropBar: (
+    event: DragEvent<HTMLElement>,
+    task: Task,
+    position: 'before' | 'after',
+  ) => void;
+  onResizeStart: (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    task: Task,
+    edge: ResizeEdge,
+  ) => void;
+  onResizeKey: (task: Task, edge: ResizeEdge, delta: number) => void;
+}
+
+function CalendarTaskBar({
+  task,
+  colorIndex,
+  draggedTaskId,
+  activeDrop,
+  isResizing,
+  continuesLeft,
+  continuesRight,
+  showStartHandle,
+  showEndHandle,
+  onOpen,
+  onToggle,
+  onDragStartBar,
+  onDragEndBar,
+  onDragOverBar,
+  onDragLeaveBar,
+  onDropBar,
+  onResizeStart,
+  onResizeKey,
+}: CalendarTaskBarProps) {
+  const isDone = task.status === 'done';
+  const isDragging = draggedTaskId === task.id;
+  const toneClass =
+    colorIndex === null
+      ? 'tag-tone-none cal-tone-none'
+      : `tag-tone-${colorIndex} cal-tone-${colorIndex}`;
+  const nextLabel = statusActionLabel(task.status);
+  const previousLabel = statusPreviousActionLabel(task.status);
+
+  function dropPosition(event: DragEvent<HTMLElement>): 'before' | 'after' {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+  }
+
+  function handleEdgeKeyDown(
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    edge: ResizeEdge,
+  ) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    event.stopPropagation();
+    onResizeKey(task, edge, event.key === 'ArrowLeft' ? -1 : 1);
+  }
+
+  return (
+    <article
+      draggable={!isDone}
+      data-testid="calendar-task"
+      data-task-id={task.id}
+      data-date={task.dueDate ?? undefined}
+      data-end-date={task.endDate ?? undefined}
+      data-status={task.status}
+      data-color-index={colorIndex ?? 'none'}
+      data-continues-left={continuesLeft ? 'true' : undefined}
+      data-continues-right={continuesRight ? 'true' : undefined}
+      data-dragging={isDragging ? 'true' : undefined}
+      data-resizing={isResizing ? 'true' : undefined}
+      onDragStart={(event) => onDragStartBar(event, task)}
+      onDragEnd={onDragEndBar}
+      onDragOver={(event) => {
+        if (!draggedTaskId) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (draggedTaskId === task.id) {
+          event.dataTransfer.dropEffect = 'none';
+          return;
+        }
+        event.dataTransfer.dropEffect = 'move';
+        onDragOverBar(event, task, dropPosition(event));
+      }}
+      onDragLeave={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        onDragLeaveBar(event, task);
+      }}
+      onDrop={(event) => {
+        if (!draggedTaskId) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (draggedTaskId === task.id) return;
+        onDropBar(event, task, dropPosition(event));
+      }}
+      onClick={() => onOpen(task)}
+      title={
+        isDone
+          ? task.title
+          : `${task.title} — drag to move, or drag an edge to change the date range`
+      }
+      className={cn(
+        'calendar-task group/chip pointer-events-auto relative flex h-full min-w-0 items-center gap-1 px-1.5 text-left transition-[opacity,box-shadow]',
+        toneClass,
+        !continuesLeft && 'rounded-l-md',
+        !continuesRight && 'rounded-r-md',
+        !isDone && 'cursor-grab active:cursor-grabbing',
+        isDone && 'cursor-pointer',
+        isDragging && 'opacity-45',
+        activeDrop && 'shadow-soft',
+        isResizing && 'shadow-soft ring-1 ring-[var(--cal-color)]',
+      )}
+    >
+      {activeDrop === 'before' && (
+        <span
+          data-testid="calendar-drop-indicator"
+          data-drop-position="before"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 -top-[2px] h-0.5 rounded-full bg-accent"
+        />
+      )}
+      {activeDrop === 'after' && (
+        <span
+          data-testid="calendar-drop-indicator"
+          data-drop-position="after"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 -bottom-[2px] h-0.5 rounded-full bg-accent"
+        />
+      )}
+
+      {showStartHandle && (
+        <button
+          type="button"
+          draggable={false}
+          aria-label={`Adjust start date for "${task.title}"`}
+          title="Drag to change start date (arrow keys nudge by one day)"
+          data-testid="calendar-resize-start"
+          onPointerDown={(event) => onResizeStart(event, task, 'start')}
+          onKeyDown={(event) => handleEdgeKeyDown(event, 'start')}
+          onClick={(event) => event.stopPropagation()}
+          className="calendar-resize-handle absolute top-0 bottom-0 left-0 z-10 w-[7px] cursor-ew-resize bg-transparent opacity-0 outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+        />
+      )}
+
+      <button
+        type="button"
+        aria-label={`Mark "${task.title}" as ${nextLabel}`}
+        title={`${statusLabel(task.status)} — click to mark as ${nextLabel}; Ctrl-click to mark as ${previousLabel}`}
+        data-testid="calendar-task-status"
+        data-status={task.status}
+        onClick={(event) => {
+          event.stopPropagation();
+          onToggle(task, event.ctrlKey || event.metaKey);
+        }}
+        className="calendar-task-circle relative z-20 flex h-[13px] w-[13px] shrink-0 items-center justify-center rounded-full border transition-transform active:scale-90"
+      >
+        <Check
+          size={9}
+          strokeWidth={3.5}
+          aria-hidden="true"
+          className="calendar-task-check"
+        />
+      </button>
+
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpen(task);
+        }}
+        data-testid="calendar-task-title"
+        className="calendar-task-title min-w-0 flex-1 truncate text-left text-[11px] leading-none font-medium outline-none"
+      >
+        {task.title}
+      </button>
+
+      {showEndHandle && (
+        <button
+          type="button"
+          draggable={false}
+          aria-label={`Adjust end date for "${task.title}"`}
+          title="Drag to change end date (arrow keys nudge by one day)"
+          data-testid="calendar-resize-end"
+          onPointerDown={(event) => onResizeStart(event, task, 'end')}
+          onKeyDown={(event) => handleEdgeKeyDown(event, 'end')}
+          onClick={(event) => event.stopPropagation()}
+          className="calendar-resize-handle absolute top-0 right-0 bottom-0 z-10 w-[7px] cursor-ew-resize bg-transparent opacity-0 outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+        />
+      )}
+    </article>
+  );
+}
+
+export function CalendarView({
+  data,
+  today,
+  onOpenTask,
+  onToggleTask,
+  onMoveTask,
+  onMoveTaskToDate,
+}: CalendarViewProps) {
+  const { updateTask } = useTasks();
+  const [monthCursor, setMonthCursor] = useState(() => startOfMonth(today));
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<CalendarDropTarget>(null);
+  const [resizePreview, setResizePreview] = useState<ResizePreview | null>(null);
+  const resizeSessionRef = useRef<{
+    task: Task;
+    edge: ResizeEdge;
+    preview: ResizePreview;
+  } | null>(null);
+  const weeksRef = useRef<HTMLDivElement>(null);
+
+  const gridDates = useMemo(() => getMonthGridDates(monthCursor), [monthCursor]);
+  const monthKey = monthCursor.slice(0, 7);
+  const weeks = useMemo(() => {
+    const grouped: string[][] = [];
+    for (let index = 0; index < gridDates.length; index += 7) {
+      grouped.push(gridDates.slice(index, index + 7));
+    }
+    return grouped;
+  }, [gridDates]);
+
+  const effectiveTasks = useMemo(() => {
+    if (!resizePreview) return data.tasks;
+    return data.tasks.map((task) =>
+      task.id === resizePreview.taskId
+        ? { ...task, dueDate: resizePreview.dueDate, endDate: resizePreview.endDate }
+        : task,
+    );
+  }, [data.tasks, resizePreview]);
+
+  const segmentsByWeek = useMemo(() => {
+    const result: TaskSegment[][] = weeks.map(() => []);
+    const tasks = effectiveTasks.filter(
+      (task): task is Task & { dueDate: string } =>
+        task.parentId === null && task.dueDate !== null,
+    );
+
+    for (let weekIndex = 0; weekIndex < weeks.length; weekIndex += 1) {
+      const week = weeks[weekIndex];
+      const weekStart = week[0] as string;
+      const weekEnd = week[6] as string;
+      const segments: TaskSegment[] = [];
+
+      for (const task of tasks) {
+        const start = task.dueDate;
+        const end = effectiveEndDate(task) ?? start;
+        if (end < weekStart || start > weekEnd) continue;
+
+        const segmentStart = start < weekStart ? weekStart : start;
+        const segmentEnd = end > weekEnd ? weekEnd : end;
+        const startCol = daysBetween(weekStart, segmentStart);
+        const endCol = daysBetween(weekStart, segmentEnd);
+        if (startCol < 0 || endCol > 6 || endCol < startCol) continue;
+
+        segments.push({
+          task,
+          weekIndex,
+          startCol,
+          endCol,
+          lane: 0,
+          continuesLeft: start < segmentStart,
+          continuesRight: end > segmentEnd,
+        });
+      }
+
+      segments.sort(
+        (a, b) =>
+          a.startCol - b.startCol ||
+          b.endCol - a.endCol ||
+          b.task.order - a.task.order ||
+          a.task.id.localeCompare(b.task.id),
+      );
+
+      const laneEnds: number[] = [];
+      for (const segment of segments) {
+        let lane = laneEnds.findIndex((endCol) => endCol < segment.startCol);
+        if (lane === -1) {
+          lane = laneEnds.length;
+          laneEnds.push(segment.endCol);
+        } else {
+          laneEnds[lane] = segment.endCol;
+        }
+        segment.lane = lane;
+      }
+      result[weekIndex] = segments;
+    }
+    return result;
+  }, [effectiveTasks, weeks]);
+
+  const updateResizePreview = useCallback(
+    (clientX: number, clientY: number) => {
+      const session = resizeSessionRef.current;
+      const container = weeksRef.current;
+      if (!session || !container) return;
+      const weekEls = container.querySelectorAll<HTMLElement>(
+        '[data-testid="calendar-week"]',
+      );
+      if (weekEls.length === 0) return;
+
+      let weekIndex = 0;
+      let minDistance = Number.POSITIVE_INFINITY;
+      for (let index = 0; index < weekEls.length; index += 1) {
+        const rect = weekEls[index].getBoundingClientRect();
+        if (clientY >= rect.top && clientY <= rect.bottom) {
+          weekIndex = index;
+          minDistance = 0;
+          break;
+        }
+        const distance =
+          clientY < rect.top ? rect.top - clientY : clientY - rect.bottom;
+        if (distance < minDistance) {
+          minDistance = distance;
+          weekIndex = index;
+        }
+      }
+
+      const rect = weekEls[weekIndex].getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const col = Math.min(
+        6,
+        Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 7)),
+      );
+      const targetDate = weeks[weekIndex]?.[col];
+      if (!targetDate) return;
+
+      const range = rangeForResize(session.task, session.edge, targetDate);
+      const nextPreview: ResizePreview = {
+        taskId: session.task.id,
+        dueDate: range.dueDate,
+        endDate: range.endDate,
+      };
+      session.preview = nextPreview;
+      setResizePreview((current) =>
+        current &&
+        current.taskId === nextPreview.taskId &&
+        current.dueDate === nextPreview.dueDate &&
+        current.endDate === nextPreview.endDate
+          ? current
+          : nextPreview,
+      );
+    },
+    [weeks],
+  );
+
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      resizeCleanupRef.current?.();
+    },
+    [],
+  );
+
+  function handleResizeStart(
+    event: ReactPointerEvent<HTMLButtonElement>,
+    task: Task,
+    edge: ResizeEdge,
+  ) {
+    if (task.dueDate === null) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    resizeCleanupRef.current?.();
+
+    const preview: ResizePreview = {
+      taskId: task.id,
+      dueDate: task.dueDate,
+      endDate: task.endDate,
+    };
+    const session = { task, edge, preview };
+    resizeSessionRef.current = session;
+    setResizePreview(preview);
+
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+    let finished = false;
+
+    function handlePointerMove(moveEvent: PointerEvent) {
+      updateResizePreview(moveEvent.clientX, moveEvent.clientY);
+    }
+
+    function cleanup(commit: boolean) {
+      if (finished) return;
+      finished = true;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      document.body.style.userSelect = previousUserSelect;
+      resizeCleanupRef.current = null;
+      resizeSessionRef.current = null;
+      setResizePreview(null);
+      if (!commit) return;
+      const next = session.preview;
+      if (next.dueDate === session.task.dueDate && next.endDate === session.task.endDate) {
+        return;
+      }
+      updateTask(session.task.id, {
+        dueDate: next.dueDate,
+        endDate: next.endDate,
+      });
+    }
+
+    function handlePointerUp() {
+      cleanup(true);
+    }
+
+    function handlePointerCancel() {
+      cleanup(false);
+    }
+
+    resizeCleanupRef.current = () => cleanup(false);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+  }
+
+  function handleResizeKey(task: Task, edge: ResizeEdge, delta: number) {
+    if (task.dueDate === null) return;
+    const currentEdgeDate =
+      edge === 'start' ? task.dueDate : (effectiveEndDate(task) ?? task.dueDate);
+    const range = rangeForResize(task, edge, addDays(currentEdgeDate, delta));
+    if (range.dueDate === task.dueDate && range.endDate === task.endDate) return;
+    updateTask(task.id, { dueDate: range.dueDate, endDate: range.endDate });
+  }
+
+  const handleDragStartBar = useCallback(
+    (event: DragEvent<HTMLElement>, task: Task) => {
+      if (task.status === 'done') return;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', task.id);
+      setDraggedTaskId(task.id);
+      setDropTarget(null);
+    },
+    [],
+  );
+
+  const handleDragEndBar = useCallback(() => {
+    setDraggedTaskId(null);
+    setDropTarget(null);
+  }, []);
+
+  const handleDragOverBar = useCallback(
+    (
+      _event: DragEvent<HTMLElement>,
+      task: Task,
+      position: 'before' | 'after',
+    ) => {
+      if (!task.dueDate || draggedTaskId === task.id) return;
+      if (task.status === 'done') {
+        setDropTarget((current) =>
+          current?.kind === 'day' && current.date === task.dueDate
+            ? current
+            : { kind: 'day', date: task.dueDate as string },
+        );
+        return;
+      }
+      setDropTarget((current) =>
+        current?.kind === 'task' &&
+        current.taskId === task.id &&
+        current.position === position
+          ? current
+          : { kind: 'task', taskId: task.id, date: task.dueDate as string, position },
+      );
+    },
+    [draggedTaskId],
+  );
+
+  const handleDragLeaveBar = useCallback(
+    (event: DragEvent<HTMLElement>, task: Task) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+      setDropTarget((current) =>
+        current?.kind === 'task' && current.taskId === task.id ? null : current,
+      );
+    },
+    [],
+  );
+
+  const handleDropBar = useCallback(
+    (event: DragEvent<HTMLElement>, task: Task, position: 'before' | 'after') => {
+      if (!draggedTaskId || draggedTaskId === task.id || !task.dueDate) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const taskId = draggedTaskId;
+      const date = task.dueDate;
+      setDraggedTaskId(null);
+      setDropTarget(null);
+      const source = data.tasks.find((entry) => entry.id === taskId);
+      if (!source || source.status === 'done') return;
+
+      if (task.status === 'done') {
+        if (source.dueDate !== date) onMoveTaskToDate(taskId, date, null, 'after');
+        return;
+      }
+
+      if (source.dueDate === date) {
+        onMoveTask(taskId, task.id, position);
+      } else {
+        onMoveTaskToDate(taskId, date, task.id, position);
+      }
+    },
+    [data.tasks, draggedTaskId, onMoveTask, onMoveTaskToDate],
+  );
+
+  function handleCellDragOver(event: DragEvent<HTMLElement>, date: string) {
+    if (!draggedTaskId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDropTarget((current) =>
+      current?.kind === 'day' && current.date === date ? current : { kind: 'day', date },
+    );
+  }
+
+  function handleCellDragLeave(event: DragEvent<HTMLElement>, date: string) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDropTarget((current) =>
+      current?.kind === 'day' && current.date === date ? null : current,
+    );
+  }
+
+  function handleCellDrop(event: DragEvent<HTMLElement>, date: string) {
+    if (!draggedTaskId) return;
+    event.preventDefault();
+    const taskId = draggedTaskId;
+    setDraggedTaskId(null);
+    setDropTarget(null);
+    const source = data.tasks.find((entry) => entry.id === taskId);
+    if (!source || source.status === 'done') return;
+    if (source.dueDate === date) return;
+    onMoveTaskToDate(taskId, date, null, 'after');
+  }
+
+  return (
+    <section aria-label="Calendar" data-testid="calendar-view">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMonthCursor((month) => addMonths(month, -1))}
+            aria-label="Previous month"
+            data-testid="calendar-prev-month"
+            className="icon-btn h-8 w-8 rounded-lg border border-line bg-canvas text-muted hover:border-line-strong hover:bg-hover hover:text-ink"
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMonthCursor((month) => addMonths(month, 1))}
+            aria-label="Next month"
+            data-testid="calendar-next-month"
+            className="icon-btn h-8 w-8 rounded-lg border border-line bg-canvas text-muted hover:border-line-strong hover:bg-hover hover:text-ink"
+          >
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+          <h2
+            aria-live="polite"
+            data-testid="calendar-month-heading"
+            className="ml-1 min-w-[140px] text-[15px] font-semibold tracking-[-0.01em] text-ink"
+          >
+            {formatMonthYear(monthCursor)}
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMonthCursor(startOfMonth(today))}
+          data-testid="calendar-today-button"
+          className="btn btn-secondary h-8 px-3 text-xs"
+        >
+          Today
+        </button>
+      </div>
+
+      <div className="calendar-scroll overflow-x-auto pb-2">
+        <div className="calendar-shell min-w-[720px] overflow-hidden rounded-xl border border-line bg-canvas shadow-soft">
+          <div className="grid grid-cols-7 border-b border-line bg-sidebar/60">
+            {WEEKDAY_LABELS.map((label) => (
+              <div
+                key={label}
+                className="py-2 text-center text-[10.5px] font-semibold tracking-[0.06em] text-muted uppercase"
+              >
+                {label}
+              </div>
+            ))}
+          </div>
+
+          <div ref={weeksRef} className="calendar-weeks flex flex-1 flex-col">
+            {weeks.map((weekDates, weekIndex) => {
+              const segments = segmentsByWeek[weekIndex] ?? [];
+              const laneCount = segments.reduce(
+                (max, segment) => Math.max(max, segment.lane + 1),
+                0,
+              );
+              const minHeight =
+                laneCount > 0
+                  ? BAR_TOP + laneCount * BAR_SLOT_HEIGHT + 4
+                  : undefined;
+
+              return (
+                <div
+                  key={weekDates[0]}
+                  data-testid="calendar-week"
+                  className="calendar-week relative flex flex-1 flex-col"
+                  style={{ minHeight }}
+                >
+                  <div className="grid flex-1 grid-cols-7">
+                    {weekDates.map((date) => {
+                      const inMonth = date.slice(0, 7) === monthKey;
+                      const isToday = date === today;
+                      const cellDropActive = dropTarget?.date === date;
+
+                      return (
+                        <div
+                          key={date}
+                          data-testid="calendar-cell"
+                          data-date={date}
+                          data-in-month={inMonth ? 'true' : 'false'}
+                          data-drop-active={cellDropActive ? 'true' : undefined}
+                          onDragOver={(event) => handleCellDragOver(event, date)}
+                          onDragLeave={(event) => handleCellDragLeave(event, date)}
+                          onDrop={(event) => handleCellDrop(event, date)}
+                          className={cn(
+                            'calendar-cell flex min-h-[116px] flex-col gap-1.5 p-1 transition-colors',
+                            !inMonth && 'bg-sidebar/30',
+                            cellDropActive && 'bg-accent-soft/70 ring-2 ring-accent/35 ring-inset',
+                          )}
+                        >
+                          <div className="flex justify-center">
+                            <span
+                              className={cn(
+                                'flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1 text-[11.5px] font-medium tabular-nums',
+                                isToday
+                                  ? 'bg-accent font-semibold text-white'
+                                  : inMonth
+                                    ? 'text-ink'
+                                    : 'text-faint',
+                              )}
+                            >
+                              {Number(formatDayNumber(date))}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pointer-events-none absolute inset-0">
+                    {segments.map((segment) => {
+                      const { task } = segment;
+                      const firstTag = task.tags[0];
+                      const colorIndex = firstTag
+                        ? tagColorIndex(firstTag, data.tagColors)
+                        : null;
+                      const activeDrop =
+                        dropTarget?.kind === 'task' && dropTarget.taskId === task.id
+                          ? dropTarget.position
+                          : null;
+                      const span = segment.endCol - segment.startCol + 1;
+                      return (
+                        <div
+                          key={`${task.id}-${weekIndex}`}
+                          className="pointer-events-none absolute px-[2px]"
+                          style={{
+                            left: `${(segment.startCol / 7) * 100}%`,
+                            width: `${(span / 7) * 100}%`,
+                            top: `${BAR_TOP + segment.lane * BAR_SLOT_HEIGHT}px`,
+                            height: `${BAR_HEIGHT}px`,
+                          }}
+                        >
+                          <CalendarTaskBar
+                            task={task}
+                            colorIndex={colorIndex}
+                            draggedTaskId={draggedTaskId}
+                            activeDrop={activeDrop}
+                            isResizing={resizePreview?.taskId === task.id}
+                            continuesLeft={segment.continuesLeft}
+                            continuesRight={segment.continuesRight}
+                            showStartHandle={!segment.continuesLeft}
+                            showEndHandle={!segment.continuesRight}
+                            onOpen={onOpenTask}
+                            onToggle={onToggleTask}
+                            onDragStartBar={handleDragStartBar}
+                            onDragEndBar={handleDragEndBar}
+                            onDragOverBar={handleDragOverBar}
+                            onDragLeaveBar={handleDragLeaveBar}
+                            onDropBar={handleDropBar}
+                            onResizeStart={handleResizeStart}
+                            onResizeKey={handleResizeKey}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

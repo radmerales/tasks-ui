@@ -1,8 +1,8 @@
 import {
+  Calendar,
   CalendarDays,
   CalendarRange,
   CircleCheck,
-  Columns3,
   Inbox,
   Plus,
   Tag as TagIcon,
@@ -15,7 +15,6 @@ import {
   formatWeekdayDate,
 } from '../lib/dates';
 import {
-  getBacklogTasks,
   getTasksForView,
   groupTasksByDate,
   splitTodayTasks,
@@ -23,8 +22,8 @@ import {
 import type { AppData, Task, TaskDropPosition, View } from '../types';
 import { EmptyState } from './EmptyState';
 import { Kbd } from './Kbd';
+import { CalendarView } from './CalendarView';
 import { TaskRow, type TaskDropTarget } from './TaskRow';
-import { WeekBoard } from './WeekBoard';
 
 interface ViewHeaderProps {
   data: AppData;
@@ -66,26 +65,17 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
         icon: <CalendarDays size={17} aria-hidden="true" />,
       };
     }
-    case 'week': {
-      const backlogCount = getBacklogTasks(data).length;
-      const scheduleLabel =
-        tasks.length === 0
-          ? 'Nothing in the next 3 days'
-          : `${countLabel} in the next 3 days`;
-      return {
-        title: '3 days',
-        subtitle:
-          backlogCount > 0
-            ? `${scheduleLabel} · ${pluralize(backlogCount, 'backlog task')}`
-            : scheduleLabel,
-        icon: <Columns3 size={17} aria-hidden="true" />,
-      };
-    }
     case 'upcoming':
       return {
         title: 'Upcoming',
         subtitle: tasks.length === 0 ? 'Nothing scheduled' : `${countLabel} scheduled`,
         icon: <CalendarRange size={17} aria-hidden="true" />,
+      };
+    case 'calendar':
+      return {
+        title: 'Calendar',
+        subtitle: tasks.length === 0 ? 'Nothing scheduled' : `${countLabel} scheduled`,
+        icon: <Calendar size={17} aria-hidden="true" />,
       };
     case 'completed':
       return {
@@ -314,14 +304,13 @@ export function TaskViewContent({
     [onMoveTask],
   );
 
-  if (view.kind === 'week') {
+  if (view.kind === 'calendar') {
     return (
-      <WeekBoard
+      <CalendarView
         data={data}
         today={today}
         onOpenTask={onOpenTask}
         onToggleTask={onToggleTask}
-        onTagClick={onTagClick}
         onMoveTask={onMoveTask}
         onMoveTaskToDate={onMoveTaskToDate}
       />

@@ -11,8 +11,10 @@ export interface Task {
   description: string;
   /** Only root tasks carry tags; subtasks inherit their parent's context. */
   tags: string[];
-  /** Local calendar date in YYYY-MM-DD format, or null when unscheduled. */
+  /** Local start/due date in YYYY-MM-DD format, or null when unscheduled. */
   dueDate: string | null;
+  /** Optional inclusive end date for multi-day tasks; null by default. */
+  endDate: string | null;
   /** Null for top-level tasks; points at the parent task for subtasks. */
   parentId: string | null;
   status: TaskStatus;
@@ -27,13 +29,15 @@ export interface Task {
 export interface AppData {
   version: typeof DATA_VERSION;
   tasks: Task[];
+  /** Optional per-tag palette overrides; tags without an entry use a deterministic hash. */
+  tagColors: Record<string, number>;
 }
 
 export type View =
   | { kind: 'inbox' }
   | { kind: 'today' }
-  | { kind: 'week' }
   | { kind: 'upcoming' }
+  | { kind: 'calendar' }
   | { kind: 'completed' }
   | { kind: 'tag'; tag: string };
 
@@ -42,9 +46,12 @@ export interface TaskDraft {
   description?: string;
   tags?: string[];
   dueDate?: string | null;
+  endDate?: string | null;
 }
 
-export type TaskPatch = Partial<Pick<Task, 'title' | 'description' | 'tags' | 'dueDate'>>;
+export type TaskPatch = Partial<
+  Pick<Task, 'title' | 'description' | 'tags' | 'dueDate' | 'endDate'>
+>;
 
 /** Where a dragged task should land relative to a drop target row. */
 export type TaskDropPosition = 'before' | 'after' | 'inside';

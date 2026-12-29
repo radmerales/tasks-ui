@@ -38,8 +38,8 @@ describe('cyclePrimaryView', () => {
   it('cycles through primary tabs in both directions with wraparound', () => {
     const expectedNext: View[] = [
       { kind: 'today' },
-      { kind: 'week' },
       { kind: 'upcoming' },
+      { kind: 'calendar' },
       { kind: 'completed' },
       { kind: 'inbox' },
     ];
@@ -52,7 +52,7 @@ describe('cyclePrimaryView', () => {
 
     view = { kind: 'inbox' };
     expect(cyclePrimaryView(view, 'prev')).toEqual({ kind: 'completed' });
-    expect(cyclePrimaryView({ kind: 'week' }, 'prev')).toEqual({ kind: 'today' });
+    expect(cyclePrimaryView({ kind: 'upcoming' }, 'prev')).toEqual({ kind: 'today' });
   });
 
   it('starts and ends at the primary tabs from a tag view', () => {

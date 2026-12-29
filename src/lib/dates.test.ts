@@ -5,9 +5,13 @@ import {
   daysBetween,
   formatDueLabel,
   formatFullDate,
+  formatDateRangeLabel,
   formatLocalDate,
+  formatMonthYear,
   formatUpcomingHeading,
+  getMonthGridDates,
   isValidDateString,
+  startOfMonth,
   millisecondsUntilNextLocalMidnight,
   todayString,
   upcomingWeekendDate,
@@ -49,6 +53,21 @@ describe('dates', () => {
     expect(() => addMonths('nope', 1)).toThrow();
   });
 
+  it('builds month grids and headings', () => {
+    expect(startOfMonth('2026-12-27')).toBe('2026-12-01');
+    expect(formatMonthYear('2026-12-01')).toBe('December 2026');
+    // December 2026 starts on Tuesday, so the first week begins Sunday Nov 29.
+    const december = getMonthGridDates('2026-12-01');
+    expect(december).toHaveLength(35);
+    expect(december[0]).toBe('2026-11-29');
+    expect(december[34]).toBe('2027-01-02');
+    // August 2026 starts on Saturday and needs a sixth week.
+    const august = getMonthGridDates('2026-08-01');
+    expect(august).toHaveLength(42);
+    expect(august[0]).toBe('2026-07-26');
+    expect(august[41]).toBe('2026-09-05');
+  });
+
   it('finds the upcoming weekend date', () => {
     // 2026-12-27 is a Sunday, 2026-12-28 a Monday, 2026-12-30 a Wednesday.
     expect(upcomingWeekendDate('2026-12-27')).toBe('2026-12-27');
@@ -82,6 +101,18 @@ describe('dates', () => {
     );
     expect(formatUpcomingHeading('2026-12-30', '2026-12-27')).toBe('Wednesday, Dec 30');
     expect(formatFullDate('2026-12-27')).toBe('Sunday, December 27, 2026');
+  });
+
+  it('formats multi-day date ranges and falls back to a single date', () => {
+    const today = '2026-12-27';
+    expect(formatDateRangeLabel('2026-12-27', null, today)).toBe('Today');
+    expect(formatDateRangeLabel('2026-12-27', '2026-12-27', today)).toBe('Today');
+    expect(formatDateRangeLabel('2026-12-27', '2026-12-30', today)).toBe(
+      'Today – Dec 30',
+    );
+    expect(formatDateRangeLabel('2026-12-30', '2027-01-02', today)).toBe(
+      'Dec 30 – Jan 2, 2027',
+    );
   });
 
   it('calculates the delay until the next local midnight', () => {

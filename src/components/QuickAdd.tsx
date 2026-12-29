@@ -52,7 +52,7 @@ interface QuickAddProps {
 function initialContext(view: View, today: string) {
   switch (view.kind) {
     case 'today':
-    case 'week':
+    case 'calendar':
       return {
         dueDate: today as string | null,
         tag: null as string | null,

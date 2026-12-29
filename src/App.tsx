@@ -1,11 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  Calendar,
   CalendarDays,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
-  Columns3,
   Download,
   Inbox,
   Keyboard,
@@ -455,15 +455,6 @@ export default function App() {
         onSelect: () => navigate({ kind: 'today' }),
       },
       {
-        id: 'go-week',
-        group: 'Go to',
-        label: '3 days',
-        description: 'Plan backlog and the next 3 days',
-        keywords: 'open navigate week three days board backlog',
-        icon: <Columns3 size={17} />,
-        onSelect: () => navigate({ kind: 'week' }),
-      },
-      {
         id: 'go-upcoming',
         group: 'Go to',
         label: 'Upcoming',
@@ -471,6 +462,15 @@ export default function App() {
         keywords: 'open navigate schedule future',
         icon: <CalendarRange size={17} />,
         onSelect: () => navigate({ kind: 'upcoming' }),
+      },
+      {
+        id: 'go-calendar',
+        group: 'Go to',
+        label: 'Calendar',
+        description: 'Month view of scheduled tasks',
+        keywords: 'open navigate month schedule due',
+        icon: <Calendar size={17} />,
+        onSelect: () => navigate({ kind: 'calendar' }),
       },
       {
         id: 'go-completed',
@@ -641,7 +641,7 @@ export default function App() {
           <div
             data-swipe-surface
             className={
-              view.kind === 'week'
+              view.kind === 'calendar'
                 ? 'mx-auto w-full max-w-[1440px] px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pt-10'
                 : 'mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10'
             }

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { DragEvent } from 'react';
 import { cn } from '../lib/cn';
-import { formatDueLabel } from '../lib/dates';
+import { formatDateRangeLabel } from '../lib/dates';
 import { canMoveTask, getOpenSubtasks } from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
 import { statusMenuLabel } from '../lib/task-status';
@@ -140,9 +140,17 @@ function SubtaskItem({
   const children = getOpenSubtasks(allTasks, task.id);
   const hasDescription = task.description.trim().length > 0;
   const isDone = task.status === 'done';
-  const overdue = !isDone && task.dueDate !== null && task.dueDate < today;
-  const dueToday = !isDone && task.dueDate === today;
+  const effectiveEnd = task.endDate ?? task.dueDate;
+  const overdue = !isDone && effectiveEnd !== null && effectiveEnd < today;
+  const dueToday =
+    !isDone &&
+    task.dueDate !== null &&
+    task.dueDate <= today &&
+    effectiveEnd !== null &&
+    effectiveEnd >= today;
   const upcoming = !isDone && task.dueDate !== null && task.dueDate > today;
+  const dueLabel =
+    task.dueDate !== null ? formatDateRangeLabel(task.dueDate, task.endDate, today) : '';
   const activeDrop = dropTarget?.taskId === task.id ? dropTarget.position : null;
   const isDragging = draggedTaskId === task.id;
 
@@ -254,11 +262,11 @@ function SubtaskItem({
                             ? 'text-upcoming'
                             : 'text-muted',
                   )}
-                  aria-label={`Due ${formatDueLabel(task.dueDate, today)}. Change due date`}
+                  aria-label={`Due ${dueLabel}. Change due date`}
                   data-testid="subtask-due-date"
                 >
                   <CalendarDays size={11} aria-hidden="true" />
-                  {formatDueLabel(task.dueDate, today)}
+                  {dueLabel}
                 </button>
               </Popover.Trigger>
               <DatePickerContent
@@ -354,9 +362,17 @@ export function TaskRow({
 }: TaskRowProps) {
   const { updateTask } = useTasks();
   const isDone = task.status === 'done';
-  const overdue = !isDone && task.dueDate !== null && task.dueDate < today;
-  const dueToday = !isDone && task.dueDate === today;
+  const effectiveEnd = task.endDate ?? task.dueDate;
+  const overdue = !isDone && effectiveEnd !== null && effectiveEnd < today;
+  const dueToday =
+    !isDone &&
+    task.dueDate !== null &&
+    task.dueDate <= today &&
+    effectiveEnd !== null &&
+    effectiveEnd >= today;
   const upcoming = !isDone && task.dueDate !== null && task.dueDate > today;
+  const dueLabel =
+    task.dueDate !== null ? formatDateRangeLabel(task.dueDate, task.endDate, today) : '';
 
   const visibleTags = task.tags.slice(0, MAX_VISIBLE_TAGS);
   const hiddenTagCount = task.tags.length - visibleTags.length;
@@ -469,11 +485,11 @@ export function TaskRow({
                             ? 'text-upcoming'
                             : 'text-muted',
                   )}
-                  aria-label={`Due ${formatDueLabel(task.dueDate, today)}. Change due date`}
+                  aria-label={`Due ${dueLabel}. Change due date`}
                   data-testid="task-due-date"
                 >
                   <CalendarDays size={12} aria-hidden="true" />
-                  {formatDueLabel(task.dueDate, today)}
+                  {dueLabel}
                 </button>
               </Popover.Trigger>
               <DatePickerContent

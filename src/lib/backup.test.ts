@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { backupFilename, createBackup, parseBackupFile } from './backup';
 import { LIMITS } from './constants';
 import { createSampleData } from './sample-data';
+import { addDays } from './dates';
 import { DATA_VERSION } from '../types';
 
 const TODAY = '2026-12-27';
@@ -22,6 +23,7 @@ function toLegacyV1Backup(backup: ReturnType<typeof createBackup>, includeSubtas
 
   legacy.version = 1;
   legacy.data.version = 1;
+  delete (legacy.data as { tagColors?: unknown }).tagColors;
   legacy.data.lists = [
     {
       id: 'inbox',
@@ -63,6 +65,7 @@ function toLegacyV2Backup(backup: ReturnType<typeof createBackup>) {
   };
   legacy.version = 2;
   legacy.data.version = 2;
+  delete (legacy.data as { tagColors?: unknown }).tagColors;
   legacy.data.lists = [
     {
       id: 'inbox',
@@ -119,6 +122,55 @@ describe('backup export and import', () => {
         'Leave comments on the timeline',
       ]);
       expect(children.map((task) => task.status)).toEqual(['done', 'todo']);
+    }
+  });
+
+  it('round-trips task end dates and defaults older backups to null', () => {
+    const data = createSampleData(TODAY, NOW);
+    const rangeTask = data.tasks.find((task) => task.id === 'sample-demo')!;
+    rangeTask.endDate = addDays(rangeTask.dueDate!, 3);
+
+    const backup = createBackup(data, NOW);
+    const result = parseBackupFile(JSON.stringify(backup));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(
+        result.data.tasks.find((task) => task.id === 'sample-demo')?.endDate,
+      ).toBe(addDays(rangeTask.dueDate!, 3));
+    }
+
+    const legacy = JSON.parse(JSON.stringify(backup)) as {
+      data: { tasks: Array<Record<string, unknown>> };
+    };
+    for (const task of legacy.data.tasks) delete task.endDate;
+    const legacyResult = parseBackupFile(JSON.stringify(legacy));
+    expect(legacyResult.ok).toBe(true);
+    if (legacyResult.ok) {
+      expect(legacyResult.data.tasks.every((task) => task.endDate === null)).toBe(true);
+    }
+  });
+
+  it('round-trips tag color overrides and accepts older files without them', () => {
+    const data = createSampleData(TODAY, NOW);
+    data.tagColors = { work: 4, 'work/client': 2 };
+    const backup = createBackup(data, NOW);
+    expect(backup.data.tagColors).toEqual({ work: 4, 'work/client': 2 });
+
+    const result = parseBackupFile(JSON.stringify(backup));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.tagColors).toEqual({ work: 4, 'work/client': 2 });
+    }
+
+    // Older version 3 files predate tagColors and still load with defaults.
+    const legacy = JSON.parse(JSON.stringify(backup)) as {
+      data: { tagColors?: Record<string, number> };
+    };
+    delete legacy.data.tagColors;
+    const legacyResult = parseBackupFile(JSON.stringify(legacy));
+    expect(legacyResult.ok).toBe(true);
+    if (legacyResult.ok) {
+      expect(legacyResult.data.tagColors).toEqual({});
     }
   });
 

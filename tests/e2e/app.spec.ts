@@ -2,8 +2,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { DB_NAME, DB_VERSION, STORAGE_KEY, STORE_NAME } from '../../src/lib/constants';
-import { addDays, formatLocalDate, formatWeekdayDate } from '../../src/lib/dates';
+import { addDays, formatDateRangeLabel, formatLocalDate, formatWeekdayDate } from '../../src/lib/dates';
 import { createSampleData } from '../../src/lib/sample-data';
+import { tagColorIndex } from '../../src/lib/tags';
 
 async function openFresh(page: import('@playwright/test').Page) {
   await page.goto('./');
@@ -951,6 +952,54 @@ test.describe('Tasks UI', () => {
     await expect(page.getByTestId('nav-tag-work/client/urgent')).toBeVisible();
   });
 
+  test('right-clicking a tag pill or sidebar tag changes its color and persists', async ({ page }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    const input = page.getByLabel('Task title');
+    await input.fill('Colorful task #Work ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+
+    const pill = page
+      .getByTestId('task-tags')
+      .locator('button')
+      .filter({ hasText: '#work' });
+    const navTag = page.getByTestId('nav-tag-work');
+    const menu = page.getByTestId('tag-color-menu');
+    await expect(pill).toBeVisible();
+    await expect(navTag).toBeVisible();
+
+    // Right-click the tag pill in the task row and pick Blue.
+    await pill.click({ button: 'right' });
+    await expect(menu).toBeVisible();
+    await expect(menu).toContainText('#work color');
+    await menu.getByRole('menuitemradio', { name: 'Blue' }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(pill).toHaveClass(/tag-tone-4/);
+    await expect(navTag.locator('.tag-glyph-4')).toHaveCount(2);
+
+    // Right-click the tag in the sidebar and pick Green.
+    await navTag.click({ button: 'right' });
+    await expect(menu).toBeVisible();
+    await menu.getByRole('menuitemradio', { name: 'Green' }).click();
+    await expect(pill).toHaveClass(/tag-tone-2/);
+    await expect(navTag.locator('.tag-glyph-2')).toHaveCount(2);
+
+    // The override survives a reload for both surfaces.
+    await page.reload();
+    const reloadedPill = page
+      .getByTestId('task-tags')
+      .locator('button')
+      .filter({ hasText: '#work' });
+    await expect(reloadedPill).toHaveClass(/tag-tone-2/);
+    await expect(page.getByTestId('nav-tag-work').locator('.tag-glyph-2')).toHaveCount(2);
+
+    // Reset back to the deterministic default color.
+    await reloadedPill.click({ button: 'right' });
+    await menu.getByTestId('tag-color-default').click();
+    await expect(reloadedPill).not.toHaveClass(/tag-tone-2/);
+  });
+
   test('Enter confirms the primary action in task and confirmation pop-ups', async ({ page }) => {
     await openFresh(page);
     await page.keyboard.press('t');
@@ -1215,7 +1264,7 @@ test.describe('Tasks UI', () => {
     ).toBeVisible();
   });
 
-  test('calendar integration and export are removed everywhere', async ({ page }) => {
+  test('external calendar integration and export are removed everywhere', async ({ page }) => {
     await openFresh(page);
     await loadSamples(page);
 
@@ -1243,11 +1292,12 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
 
-    // No calendar command in the command panel.
+    // The internal month calendar is available from the command panel, but external
+    // calendar integrations and .ics exports are not.
     await page.keyboard.press('/');
     await page.getByTestId('command-input').fill('calendar');
-    await expect(page.getByText('No matching commands')).toBeVisible();
-    await expect(page.getByRole('option')).toHaveCount(0);
+    await expect(page.getByRole('option').filter({ hasText: 'Calendar' })).toHaveCount(1);
+    await expect(page.getByRole('option').filter({ hasText: /google calendar|\.ics/i })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Command panel' })).toHaveCount(0);
 
@@ -1859,6 +1909,8 @@ test.describe('Tasks UI', () => {
     await check('Today');
     await page.getByTestId('nav-upcoming').click();
     await check('Upcoming');
+    await page.getByTestId('nav-calendar').click();
+    await check('Calendar');
     await page.getByTestId('nav-completed').click();
     await check('Completed');
 
@@ -1895,6 +1947,199 @@ test.describe('Tasks UI', () => {
     await page.getByTestId('command-input').fill('inbox');
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+  });
+
+  test('calendar shows first-tag colored chips, toggles completion, changes months, and drags tasks between days', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await loadSamples(page);
+
+    await page.getByTestId('nav-calendar').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Calendar' })).toBeVisible();
+    await expect(page).toHaveURL(/#\/calendar$/);
+
+    const today = formatLocalDate(new Date());
+    const heading = page.getByTestId('calendar-month-heading');
+    const initialMonth = (await heading.textContent()) ?? '';
+    expect(initialMonth.length).toBeGreaterThan(0);
+
+    const chip = page.locator(
+      '[data-testid="calendar-task"][data-task-id="sample-review-brief"]',
+    );
+    await expect(chip).toBeVisible();
+    // Only the task title is rendered; tags and dates stay out of the calendar chip.
+    await expect(chip).toHaveText('Review project brief');
+    await expect(chip).toHaveAttribute('data-color-index', String(tagColorIndex('work', {})));
+    await expect(chip).toHaveClass(/tag-tone-1/);
+
+    // The chip uses the same pastel background and dark text as the #work tag pill.
+    await expect(chip).toHaveCSS('background-color', 'rgb(255, 242, 217)');
+    await expect(chip).toHaveCSS('color', 'rgb(133, 86, 0)');
+    const title = chip.getByTestId('calendar-task-title');
+    await expect(title).toHaveCSS('text-decoration-line', 'none');
+
+    const status = chip.getByTestId('calendar-task-status');
+    await expect(status).toHaveAttribute('data-status', 'todo');
+    await expect
+      .poll(() => status.evaluate((element) => getComputedStyle(element).backgroundColor))
+      .toBe('rgb(255, 255, 255)');
+
+    // First click enters the doing state (half-filled circle) without changing the chip color.
+    await status.click();
+    await expect(chip).toHaveAttribute('data-status', 'doing');
+    await expect(status).toHaveAttribute('data-status', 'doing');
+    await expect(chip).toHaveCSS('background-color', 'rgb(255, 242, 217)');
+    await expect(chip).toHaveCSS('color', 'rgb(133, 86, 0)');
+    await expect
+      .poll(() => status.evaluate((element) => getComputedStyle(element).backgroundImage))
+      .toContain('linear-gradient');
+
+    // Second click completes it: the title is crossed out and the circle fills with the tag color.
+    await status.click();
+    await expect(chip).toHaveAttribute('data-status', 'done');
+    await expect(status).toHaveAttribute('data-status', 'done');
+    await expect(chip).toHaveCSS('background-color', 'rgb(255, 242, 217)');
+    await expect(chip).toHaveCSS('color', 'rgb(133, 86, 0)');
+    await expect(title).toHaveCSS('text-decoration-line', 'line-through');
+    await expect
+      .poll(() => status.evaluate((element) => getComputedStyle(element).backgroundColor))
+      .toBe('rgb(161, 92, 0)');
+
+    // Third click reopens the task and returns the circle to white.
+    await status.click();
+    await expect(chip).toHaveAttribute('data-status', 'todo');
+    await expect(title).toHaveCSS('text-decoration-line', 'none');
+    await expect
+      .poll(() => status.evaluate((element) => getComputedStyle(element).backgroundColor))
+      .toBe('rgb(255, 255, 255)');
+
+    // Move to another month and back to the current month.
+    await page.getByTestId('calendar-next-month').click();
+    await expect(heading).not.toHaveText(initialMonth);
+    await page.getByTestId('calendar-today-button').click();
+    await expect(heading).toHaveText(initialMonth);
+
+    // Drag the task onto tomorrow's cell to reschedule it.
+    const tomorrow = addDays(today, 1);
+    const tomorrowCell = page.locator(
+      `[data-testid="calendar-cell"][data-date="${tomorrow}"]`,
+    );
+    await expect(tomorrowCell).toBeVisible();
+    await chip.dragTo(tomorrowCell);
+    await expect(
+      page.locator(
+        `[data-testid="calendar-task"][data-task-id="sample-review-brief"][data-date="${tomorrow}"]`,
+      ),
+    ).toBeVisible();
+    await expect(chip).toHaveAttribute('data-date', tomorrow);
+  });
+
+  test('end dates show in task previews and can be resized by dragging calendar edges', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await loadSamples(page);
+
+    const today = formatLocalDate(new Date());
+    const dueDate = addDays(today, 1);
+    const initialEndDate = addDays(today, 7);
+
+    // Set an end date from task details and check the normal task-row preview.
+    await page.getByRole('button', { name: 'Buy groceries', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Task details' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('End date', { exact: true }).click();
+    await page.getByRole('button', { name: 'Next week', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    const row = page.getByTestId('task-row').filter({ hasText: 'Buy groceries' });
+    await expect(row.getByTestId('task-due-date')).toHaveText(
+      formatDateRangeLabel(dueDate, initialEndDate, today),
+    );
+
+    await page.getByTestId('nav-calendar').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Calendar' })).toBeVisible();
+
+    const groceries = page.locator(
+      '[data-testid="calendar-task"][data-task-id="sample-groceries"]',
+    );
+    await expect(groceries.first()).toBeVisible();
+    await expect(groceries.first()).toHaveAttribute('data-date', dueDate);
+    await expect(groceries.first()).toHaveAttribute('data-end-date', initialEndDate);
+
+    async function visibleWeekDates(week: Locator): Promise<string[]> {
+      return week
+        .locator('[data-testid="calendar-cell"]')
+        .evaluateAll((cells) =>
+          cells
+            .map((cell) => cell.getAttribute('data-date'))
+            .filter((date): date is string => date !== null),
+        );
+    }
+
+    async function dragHandleToDate(handle: Locator, date: string) {
+      const cell = page.locator(`[data-testid="calendar-cell"][data-date="${date}"]`);
+      await expect(cell).toBeVisible();
+      await handle.scrollIntoViewIfNeeded();
+      await cell.scrollIntoViewIfNeeded();
+      const handleBox = await handle.boundingBox();
+      const cellBox = await cell.boundingBox();
+      if (!handleBox || !cellBox) throw new Error('Missing drag geometry');
+      await page.mouse.move(
+        handleBox.x + handleBox.width / 2,
+        handleBox.y + handleBox.height / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(
+        cellBox.x + cellBox.width / 2,
+        cellBox.y + cellBox.height / 2,
+        { steps: 8 },
+      );
+      await page.mouse.up();
+    }
+
+    // Drag the left edge to move the start date while keeping the end date.
+    let startHandle = page.locator(
+      '[data-testid="calendar-task"][data-task-id="sample-groceries"] [data-testid="calendar-resize-start"]',
+    );
+    if ((await startHandle.count()) === 0) {
+      await page.getByTestId('calendar-prev-month').click();
+    }
+    await expect(startHandle).toHaveCount(1);
+    const startWeek = startHandle.locator(
+      'xpath=ancestor::*[@data-testid="calendar-week"]',
+    );
+    const startWeekDates = await visibleWeekDates(startWeek);
+    const newStart = startWeekDates.find(
+      (date) => date !== dueDate && date < initialEndDate,
+    );
+    if (!newStart) throw new Error('No target date for start edge');
+    await dragHandleToDate(startHandle, newStart);
+    await expect(groceries.first()).toHaveAttribute('data-date', newStart);
+    await expect(groceries.first()).toHaveAttribute('data-end-date', initialEndDate);
+
+    // Drag the right edge to change the end date.
+    let endHandle = page.locator(
+      '[data-testid="calendar-task"][data-task-id="sample-groceries"] [data-testid="calendar-resize-end"]',
+    );
+    if ((await endHandle.count()) === 0) {
+      await page.getByTestId('calendar-next-month').click();
+    }
+    await expect(endHandle).toHaveCount(1);
+    const endWeek = endHandle.locator(
+      'xpath=ancestor::*[@data-testid="calendar-week"]',
+    );
+    const endWeekDates = await visibleWeekDates(endWeek);
+    const newEnd =
+      endWeekDates.find((date) => date > initialEndDate) ??
+      endWeekDates
+        .filter((date) => date > newStart && date !== initialEndDate)
+        .at(-1);
+    if (!newEnd) throw new Error('No target date for end edge');
+    await dragHandleToDate(endHandle, newEnd);
+    await expect(groceries.first()).toHaveAttribute('data-end-date', newEnd);
   });
 
   test.describe('mobile swipe actions', () => {
@@ -1942,7 +2187,7 @@ test.describe('Tasks UI', () => {
       });
       await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
       await swipeOnPage(page, -110, 0);
-      await expect(page.getByRole('heading', { level: 1, name: '3 days' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Upcoming' })).toBeVisible();
 
       // Swipe right goes back, and wraps from Inbox to Completed.
       await swipeOnPage(page, 110, 0);
@@ -1963,7 +2208,7 @@ test.describe('Tasks UI', () => {
       // Start the second swipe before the first transition has settled.
       await swipeOnPage(page, -110, 0);
       await swipeOnPage(page, -110, 0);
-      await expect(page.getByRole('heading', { level: 1, name: '3 days' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Upcoming' })).toBeVisible();
 
       await swipeOnPage(page, 110, 0);
       await swipeOnPage(page, 110, 0);

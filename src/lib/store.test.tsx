@@ -537,11 +537,38 @@ describe('task store', () => {
     expect(result.current.restoreTaskStatuses([{ ...snapshot[0]!, id: 'missing' }])).toBe(false);
   });
 
+  it('persists per-tag color overrides and can reset them', async () => {
+    const storage = createMemoryStorage();
+    const { result } = await setup(storage);
+
+    act(() => {
+      expect(result.current.setTagColor('Work/Client', 4)).toBe(true);
+    });
+    expect(result.current.data.tagColors).toEqual({ 'work/client': 4 });
+
+    // Selecting the same color again is a no-op.
+    act(() => {
+      expect(result.current.setTagColor('work/client', 4)).toBe(false);
+      expect(result.current.setTagColor('work/client', 99)).toBe(false);
+      expect(result.current.setTagColor('bad tag', 1)).toBe(false);
+    });
+
+    await waitFor(async () => {
+      expect((await storage.load())?.tagColors).toEqual({ 'work/client': 4 });
+    });
+
+    act(() => {
+      expect(result.current.setTagColor('work/client', null)).toBe(true);
+    });
+    expect(result.current.data.tagColors).toEqual({});
+  });
+
   it('replaces data and keeps the tag-only data shape', async () => {
     const { result } = await setup();
 
     const custom = {
       version: DATA_VERSION,
+      tagColors: {},
       tasks: [
         {
           id: 'only-task',
@@ -549,6 +576,7 @@ describe('task store', () => {
           description: '',
           tags: [],
           dueDate: null,
+          endDate: null,
           parentId: null,
           status: 'todo' as const,
           completedAt: null,
@@ -564,6 +592,58 @@ describe('task store', () => {
     expect(result.current.data.tasks).toHaveLength(1);
     expect(result.current.data.tasks[0]?.title).toBe('Backup task');
     expect('lists' in result.current.data).toBe(false);
+  });
+
+  it('tracks optional end dates and shifts ranges when rescheduled', async () => {
+    const { result } = await setup();
+    let task!: Task;
+    act(() => {
+      task = result.current.addTask({
+        title: 'Range task',
+        dueDate: '2026-12-28',
+      })!;
+    });
+    expect(task.endDate).toBeNull();
+
+    act(() => {
+      result.current.updateTask(task.id, {
+        dueDate: '2026-12-28',
+        endDate: '2026-12-31',
+      });
+    });
+    let updated = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(updated).toMatchObject({ dueDate: '2026-12-28', endDate: '2026-12-31' });
+
+    // An end date before the start clamps to the start date.
+    act(() => {
+      result.current.updateTask(task.id, { endDate: '2026-12-20' });
+    });
+    updated = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(updated.endDate).toBe('2026-12-28');
+
+    act(() => {
+      result.current.updateTask(task.id, { endDate: '2026-12-31' });
+    });
+    let snapshot: Task[] | null = null;
+    act(() => {
+      snapshot = result.current.moveTaskToDate(task.id, '2027-01-02');
+    });
+    updated = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(updated).toMatchObject({ dueDate: '2027-01-02', endDate: '2027-01-05' });
+
+    act(() => {
+      if (snapshot) result.current.restoreTaskPlacements(snapshot);
+    });
+    updated = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(updated).toMatchObject({ dueDate: '2026-12-28', endDate: '2026-12-31' });
+
+    // Clearing the start date also clears the end date.
+    act(() => {
+      result.current.updateTask(task.id, { dueDate: null });
+    });
+    updated = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(updated.dueDate).toBeNull();
+    expect(updated.endDate).toBeNull();
   });
 
   it('persists changes for the next session', async () => {

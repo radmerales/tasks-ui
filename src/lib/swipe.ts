@@ -11,8 +11,8 @@ export type SwipeAxis = 'horizontal' | 'vertical';
 const PRIMARY_VIEWS: readonly View[] = [
   { kind: 'inbox' },
   { kind: 'today' },
-  { kind: 'week' },
   { kind: 'upcoming' },
+  { kind: 'calendar' },
   { kind: 'completed' },
 ];
 

@@ -12,10 +12,11 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
     new Date(now.getTime() - offsetMinutes * 60_000).toISOString();
 
   function rootTask(
-    task: Omit<Task, 'parentId' | 'tags' | 'description' | 'dueDate' | 'completedAt'> & {
+    task: Omit<Task, 'parentId' | 'tags' | 'description' | 'dueDate' | 'endDate' | 'completedAt'> & {
       description?: string;
       tags?: string[];
       dueDate?: string | null;
+      endDate?: string | null;
       completedAt?: string | null;
     },
   ): Task {
@@ -23,6 +24,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       description: '',
       tags: [],
       dueDate: null,
+      endDate: null,
       completedAt: null,
       ...task,
       parentId: null,
@@ -44,6 +46,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       description: '',
       tags: [],
       dueDate: null,
+      endDate: null,
       parentId,
       status,
       completedAt: completedOffset === null ? null : stamp(completedOffset),
@@ -190,5 +193,5 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
     ),
   ];
 
-  return { version: DATA_VERSION, tasks };
+  return { version: DATA_VERSION, tasks, tagColors: {} };
 }
