@@ -34,7 +34,6 @@ function contentSecurityPolicy(origin: string | null): string {
     "base-uri 'self'",
     "form-action 'none'",
     "frame-src 'none'",
-    "frame-ancestors 'none'",
     "worker-src 'self'",
     "manifest-src 'self'",
   ].join('; ');
