@@ -570,6 +570,7 @@ export function TaskRow({
           taskTitle={task.title}
           onToggle={(reverse) => onToggle(task, reverse)}
           testId="task-status"
+          className={overflowLayout ? 'mt-[1.5px] self-start' : undefined}
         />
 
         <div
@@ -683,6 +684,7 @@ export function TaskRow({
               const meta = dateControl || subtaskIcon || tagsControl || descriptionControl;
               return (
                 <>
+                  {titleControl}
                   {meta && (
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                       {dateControl}
@@ -691,7 +693,6 @@ export function TaskRow({
                       {descriptionControl}
                     </div>
                   )}
-                  {titleControl}
                 </>
               );
             }
