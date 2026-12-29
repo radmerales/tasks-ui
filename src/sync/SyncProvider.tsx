@@ -736,24 +736,37 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [data, syncNow, unlocked, userId]);
 
-  // Auto-unlocked sessions sync immediately, periodically, and when returning online/focused.
+  // Auto-unlocked sessions sync on open/close, every minute while open, and when
+  // returning online/focused or backgrounding the app.
   useEffect(() => {
     if (!syncConfigured || !unlocked || !userId) return;
     void syncNow();
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') void syncNow();
-    }, 30_000);
+    }, 60_000);
     const syncWhenActive = () => {
       if (document.visibilityState === 'visible') void syncNow();
     };
+    const syncWhenClosing = () => {
+      void syncNow();
+    };
+    const handleVisibilityChange = () => {
+      void syncNow();
+    };
     window.addEventListener('focus', syncWhenActive);
     window.addEventListener('online', syncWhenActive);
-    document.addEventListener('visibilitychange', syncWhenActive);
+    window.addEventListener('pageshow', syncWhenActive);
+    window.addEventListener('pagehide', syncWhenClosing);
+    window.addEventListener('beforeunload', syncWhenClosing);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener('focus', syncWhenActive);
       window.removeEventListener('online', syncWhenActive);
-      document.removeEventListener('visibilitychange', syncWhenActive);
+      window.removeEventListener('pageshow', syncWhenActive);
+      window.removeEventListener('pagehide', syncWhenClosing);
+      window.removeEventListener('beforeunload', syncWhenClosing);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [syncNow, unlocked, userId]);
 
