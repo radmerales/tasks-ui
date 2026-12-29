@@ -3,8 +3,9 @@ import type { VaultMeta } from './crypto';
 import type { ClockState, FieldVersion, TaskRecord } from './merge';
 
 const DB_NAME = 'tasks-ui-sync';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE = 'workspaces';
+const KEY_STORE = 'keys';
 
 export interface PersistedSyncState {
   ownerUserId: string;
@@ -26,6 +27,10 @@ interface SyncDbSchema {
     key: string;
     value: PersistedSyncState;
   };
+  keys: {
+    key: string;
+    value: CryptoKey;
+  };
 }
 
 function getDb() {
@@ -33,6 +38,9 @@ function getDb() {
     upgrade(db) {
       if (!db.objectStoreNames.contains(STORE)) {
         db.createObjectStore(STORE);
+      }
+      if (!db.objectStoreNames.contains(KEY_STORE)) {
+        db.createObjectStore(KEY_STORE);
       }
     },
   });
@@ -55,4 +63,20 @@ export async function saveSyncState(state: PersistedSyncState): Promise<void> {
 export async function clearSyncState(userId: string): Promise<void> {
   const db = await getDb();
   await db.delete(STORE, userId);
+}
+
+export async function loadSyncKey(userId: string): Promise<CryptoKey | null> {
+  const db = await getDb();
+  const key = await db.get(KEY_STORE, userId);
+  return key ?? null;
+}
+
+export async function saveSyncKey(userId: string, key: CryptoKey): Promise<void> {
+  const db = await getDb();
+  await db.put(KEY_STORE, key, userId);
+}
+
+export async function clearSyncKey(userId: string): Promise<void> {
+  const db = await getDb();
+  await db.delete(KEY_STORE, userId);
 }

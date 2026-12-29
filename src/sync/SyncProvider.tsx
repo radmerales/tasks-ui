@@ -41,7 +41,14 @@ import {
   type SyncDocument,
   type TaskRecord,
 } from './merge';
-import { loadSyncState, saveSyncState, type PersistedSyncState } from './storage';
+import {
+  clearSyncKey,
+  loadSyncKey,
+  loadSyncState,
+  saveSyncKey,
+  saveSyncState,
+  type PersistedSyncState,
+} from './storage';
 
 type SyncPhase = 'disabled' | 'signed_out' | 'locked' | 'syncing' | 'synced' | 'error';
 
@@ -59,7 +66,7 @@ export interface SyncContextValue {
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   connect(passphrase: string): Promise<void>;
-  lock(): void;
+  lock(): Promise<void>;
   syncNow(): Promise<void>;
   deleteCloudData(): Promise<void>;
   clearError(): void;
@@ -373,9 +380,25 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       }
       try {
         const state = await loadSyncState(nextUserId);
+        if (userIdRef.current !== nextUserId) return;
         stateRef.current = state;
         setHasVault(Boolean(state?.vault));
         setLastSyncedAt(state?.lastSyncedAt ?? null);
+        if (state?.vault) {
+          let storedKey: CryptoKey | null = null;
+          try {
+            storedKey = await loadSyncKey(nextUserId);
+          } catch {
+            storedKey = null;
+          }
+          if (userIdRef.current !== nextUserId) return;
+          if (storedKey) {
+            keyRef.current = storedKey;
+            setUnlockedState(true);
+            setPhase('synced');
+            return;
+          }
+        }
         setPhase('locked');
       } catch {
         setError('Could not load local sync state.');
@@ -713,6 +736,27 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [data, syncNow, unlocked, userId]);
 
+  // Auto-unlocked sessions sync immediately, periodically, and when returning online/focused.
+  useEffect(() => {
+    if (!syncConfigured || !unlocked || !userId) return;
+    void syncNow();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void syncNow();
+    }, 30_000);
+    const syncWhenActive = () => {
+      if (document.visibilityState === 'visible') void syncNow();
+    };
+    window.addEventListener('focus', syncWhenActive);
+    window.addEventListener('online', syncWhenActive);
+    document.addEventListener('visibilitychange', syncWhenActive);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncWhenActive);
+      window.removeEventListener('online', syncWhenActive);
+      document.removeEventListener('visibilitychange', syncWhenActive);
+    };
+  }, [syncNow, unlocked, userId]);
+
   const signIn = useCallback(
     async (email: string, password: string) => {
       const supabase = getSupabaseClient();
@@ -770,6 +814,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    const currentUserId = userIdRef.current;
     const supabase = getSupabaseClient();
     if (supabase) {
       try {
@@ -779,6 +824,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       }
     }
     clearAuthSessionStorage();
+    if (currentUserId) {
+      try {
+        await clearSyncKey(currentUserId);
+      } catch {
+        // The in-memory key is still cleared below.
+      }
+    }
     userIdRef.current = null;
     resetSessionState();
     setUserId(null);
@@ -847,6 +899,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
             deviceId: state.clock.deviceId,
           });
           keyRef.current = key;
+          await saveSyncKey(currentUserId, key);
           await persistState(state);
           setUnlockedState(true);
           setHasVault(true);
@@ -939,6 +992,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
             deviceId: state.clock.deviceId,
           });
           keyRef.current = key;
+          await saveSyncKey(currentUserId, key);
           await persistState(state);
           setUnlockedState(true);
           setHasVault(true);
@@ -977,6 +1031,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         state.dirty = true;
         state.deletedGeneration = null;
         keyRef.current = key;
+        await saveSyncKey(currentUserId, key);
         await persistState(state);
         setUnlockedState(true);
         setHasVault(true);
@@ -997,12 +1052,20 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     [applyData, performSync, persistState, setUnlockedState],
   );
 
-  const lock = useCallback(() => {
+  const lock = useCallback(async () => {
+    const currentUserId = userIdRef.current;
     keyRef.current = null;
     skipLocalDiffRef.current = false;
     setUnlockedState(false);
     setPhase('locked');
     setError(null);
+    if (currentUserId) {
+      try {
+        await clearSyncKey(currentUserId);
+      } catch {
+        // The in-memory key is still cleared.
+      }
+    }
   }, [setUnlockedState]);
 
   const deleteCloudData = useCallback(async () => {
@@ -1032,6 +1095,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       state.deletedGeneration = response.generation ?? null;
       state.lastSyncedAt = null;
       keyRef.current = null;
+      await clearSyncKey(userIdRef.current);
       await persistState(state);
       setUnlockedState(false);
       setHasVault(false);

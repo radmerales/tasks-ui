@@ -251,7 +251,7 @@ export function SyncControl() {
                     <div className="flex items-center gap-2 rounded-lg border border-line px-3 py-2.5 text-[13px] text-muted">
                       <Lock size={15} aria-hidden="true" />
                       <span className="min-w-0 flex-1">
-                        Unlocked · {formatSyncTime(sync.lastSyncedAt)}
+                        Auto-sync on · {formatSyncTime(sync.lastSyncedAt)}
                       </span>
                     </div>
                     {error && <p className="text-[13px] text-danger">{error}</p>}
@@ -270,7 +270,7 @@ export function SyncControl() {
                         />
                         {sync.phase === 'syncing' ? 'Syncing…' : 'Sync now'}
                       </button>
-                      <button type="button" className="btn btn-secondary" onClick={sync.lock}>
+                      <button type="button" className="btn btn-secondary" onClick={() => void sync.lock()}>
                         Lock
                       </button>
                     </div>
