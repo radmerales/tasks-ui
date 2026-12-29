@@ -4,6 +4,7 @@ import {
   CalendarRange,
   CircleCheck,
   Inbox,
+  ListChecks,
   Plus,
   Tag as TagIcon,
 } from 'lucide-react';
@@ -49,9 +50,20 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
     case 'inbox':
       return {
         title: 'Inbox',
-        subtitle: tasks.length === 0 ? 'Nothing open' : `${countLabel} open`,
+        subtitle: tasks.length === 0 ? 'No untagged tasks' : `${countLabel} untagged`,
         icon: <Inbox size={17} aria-hidden="true" />,
       };
+    case 'all': {
+      const openCount = tasks.filter((task) => task.status !== 'done').length;
+      return {
+        title: 'All tasks',
+        subtitle:
+          tasks.length === 0
+            ? 'No tasks yet'
+            : `${countLabel} · ${openCount} open`,
+        icon: <ListChecks size={17} aria-hidden="true" />,
+      };
+    }
     case 'today': {
       const overdue = splitTodayTasks(tasks, today).overdue.length;
       return {
@@ -357,13 +369,23 @@ export function TaskViewContent({
             description={
               isBrandNew
                 ? 'Capture your first task, tag it with #, and plan your day. Everything stays in this browser.'
-                : 'Nothing is waiting in your inbox. Add a task when something comes up.'
+                : 'Untagged tasks land here. Tagged tasks are available under All tasks or their tags.'
             }
           >
             <AddButton />
           </EmptyState>
         );
       }
+      case 'all':
+        return (
+          <EmptyState
+            icon={<ListChecks size={27} strokeWidth={1.6} />}
+            title="No tasks yet"
+            description="Add a task to get started. It will appear here along with every tagged and completed task."
+          >
+            <AddButton />
+          </EmptyState>
+        );
       case 'today':
         return (
           <EmptyState
@@ -407,6 +429,7 @@ export function TaskViewContent({
 
   switch (view.kind) {
     case 'inbox':
+    case 'all':
     case 'tag':
       return <TaskRows {...rowProps} tasks={tasks} />;
 

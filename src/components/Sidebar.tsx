@@ -10,6 +10,7 @@ import {
   Download,
   Inbox,
   Keyboard,
+  ListChecks,
   MoreHorizontal,
   Plus,
   Settings2,
@@ -20,6 +21,7 @@ import {
 import { useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import {
+  getAllTasksCount,
   getCompletedCount,
   getInboxOpenCount,
   getTodayCount,
@@ -153,6 +155,7 @@ export function SidebarContent({
   const tags = useMemo(() => summarizeTags(data.tasks), [data.tasks]);
   const tagTree = useMemo(() => buildTagTree(tags), [tags]);
   const inboxCount = getInboxOpenCount(data);
+  const allTasksCount = getAllTasksCount(data);
   const todayCount = getTodayCount(data.tasks, today);
   const completedCount = getCompletedCount(data.tasks);
 
@@ -325,6 +328,16 @@ export function SidebarContent({
               count={inboxCount}
               onClick={() => go({ kind: 'inbox' })}
               testId="nav-inbox"
+            />
+          </li>
+          <li>
+            <NavRow
+              active={isViewActive(view, { kind: 'all' })}
+              icon={<ListChecks size={17} />}
+              label="All tasks"
+              count={allTasksCount}
+              onClick={() => go({ kind: 'all' })}
+              testId="nav-all"
             />
           </li>
           <li>

@@ -4,6 +4,8 @@ export function viewToHash(view: View): string {
   switch (view.kind) {
     case 'inbox':
       return '#/inbox';
+    case 'all':
+      return '#/all';
     case 'today':
       return '#/today';
     case 'upcoming':
@@ -23,6 +25,8 @@ export function parseHash(hash: string): View {
   const value = rest.join('/');
 
   switch (segment) {
+    case 'all':
+      return value ? { kind: 'inbox' } : { kind: 'all' };
     case 'today':
       return value ? { kind: 'inbox' } : { kind: 'today' };
     case 'upcoming':

@@ -37,6 +37,7 @@ describe('resolveSwipe', () => {
 describe('cyclePrimaryView', () => {
   it('cycles through primary tabs in both directions with wraparound', () => {
     const expectedNext: View[] = [
+      { kind: 'all' },
       { kind: 'today' },
       { kind: 'upcoming' },
       { kind: 'calendar' },

@@ -93,6 +93,9 @@ async function loadSamples(page: Page) {
     },
   );
   await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+  await page.getByTestId('nav-all').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
   await expect(page.getByTestId('task-row').first()).toBeVisible();
 }
 
@@ -130,16 +133,9 @@ test.describe('Tasks UI', () => {
 
     await page.keyboard.press('Enter');
     const rows = page.getByTestId('task-row');
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText('Email Sam about launch');
-    const titleButton = rows.first().getByRole('button', {
-      name: 'Email Sam about launch',
-      exact: true,
-    });
-    await expect(titleButton).toBeVisible();
-    await expect(titleButton).toHaveText('Email Sam about launch');
-    await expect(rows.first().getByText('#work', { exact: true })).toBeVisible();
-    await expect(rows.first().getByText('#urgent', { exact: true })).toBeVisible();
+    // Tagged tasks do not belong in Inbox; they are available under All tasks and tags.
+    await expect(rows).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: "isn't visible in this view" })).toBeVisible();
 
     // Quick add stays open for consecutive entry and ignores t// while typing.
     // Spaces commit words inline, so the pending input holds only the current word.
@@ -154,9 +150,10 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Backspace');
     await expect(input).toHaveValue('milk');
     await page.keyboard.press('Enter');
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(1);
     await expect(page.getByTestId('task-row').filter({ hasText: 'Buy milk' })).toBeVisible();
-    await expect(page.getByTestId('sidebar')).toContainText('2');
+    await expect(page.getByTestId('nav-inbox')).toContainText('1');
+    await expect(page.getByTestId('nav-all')).toContainText('2');
 
     await page.keyboard.press('Escape');
     await expect(quickAdd).toHaveCount(0);
@@ -166,10 +163,25 @@ test.describe('Tasks UI', () => {
     await expect(page.getByTestId('nav-tag-urgent')).toBeVisible();
 
     await page.reload();
-    await expect(page.getByTestId('task-row')).toHaveCount(2);
+    await expect(page.getByTestId('task-row')).toHaveCount(1);
     await expect(
-      page.getByRole('button', { name: 'Email Sam about launch', exact: true }),
+      page.getByRole('button', { name: 'Buy milk', exact: true }),
     ).toBeVisible();
+
+    await page.getByTestId('nav-all').click();
+    await expect(page.getByTestId('task-row')).toHaveCount(2);
+    const emailRow = page
+      .getByTestId('task-row')
+      .filter({ hasText: 'Email Sam about launch' });
+    await expect(emailRow).toBeVisible();
+    const titleButton = emailRow.getByRole('button', {
+      name: 'Email Sam about launch',
+      exact: true,
+    });
+    await expect(titleButton).toBeVisible();
+    await expect(titleButton).toHaveText('Email Sam about launch');
+    await expect(emailRow.getByText('#work', { exact: true })).toBeVisible();
+    await expect(emailRow.getByText('#urgent', { exact: true })).toBeVisible();
 
     await page.getByTestId('nav-tag-work').click();
     await expect(page.getByRole('heading', { level: 1, name: '#work' })).toBeVisible();
@@ -291,7 +303,7 @@ test.describe('Tasks UI', () => {
     await expect(editor.getByRole('button', { name: 'Remove tag #work' })).toBeVisible();
     await expect(input).toHaveValue('');
     await expect(input).toBeFocused();
-    await expect(page.getByTestId('task-row')).toHaveCount(8);
+    await expect(page.getByTestId('task-row')).toHaveCount(9);
 
     // Space ends suggestions, turns the typed hashtag into a pill, and adds a space so
     // the next word stays separated in the title.
@@ -409,6 +421,7 @@ test.describe('Tasks UI', () => {
     await input.fill('Inline layout #work #urgent @today ');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');
+    await page.getByTestId('nav-all').click();
 
     const row = page.getByTestId('task-row').filter({ hasText: 'Inline layout' });
     const due = row.getByTestId('task-due-date');
@@ -576,10 +589,16 @@ test.describe('Tasks UI', () => {
   test('seeded tasks, Today, Upcoming, completion with undo, and Completed view', async ({ page }) => {
     await openFresh(page);
     await loadSamples(page);
-    // Tags are the only grouping layer, so all open sample root tasks live in Inbox.
-    await expect(page.getByTestId('task-row')).toHaveCount(8);
+    // All tasks shows every root task; sample tasks are all tagged, so Inbox is empty.
+    await expect(page.getByTestId('task-row')).toHaveCount(9);
+    await expect(page.getByTestId('view-subtitle')).toHaveText('9 tasks · 8 open');
     await expect(page.getByTestId('sidebar')).not.toContainText('Lists');
     await expect(page.getByTestId('add-list-button')).toHaveCount(0);
+
+    await page.getByTestId('nav-inbox').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+    await expect(page.getByTestId('task-row')).toHaveCount(0);
+    await expect(page.getByTestId('view-subtitle')).toHaveText('No untagged tasks');
 
     await page.getByTestId('nav-today').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
@@ -904,6 +923,7 @@ test.describe('Tasks UI', () => {
     await input.fill('General task #Work ');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');
+    await page.getByTestId('nav-all').click();
     await expect(page.getByTestId('task-row')).toHaveCount(3);
 
     const workNav = page.getByTestId('nav-tag-work');
@@ -959,6 +979,7 @@ test.describe('Tasks UI', () => {
     await input.fill('Colorful task #Work ');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');
+    await page.getByTestId('nav-all').click();
 
     const pill = page
       .getByTestId('task-tags')
@@ -1212,7 +1233,7 @@ test.describe('Tasks UI', () => {
       buffer: Buffer.from('{not valid'),
     });
     await expect(page.getByRole('status').filter({ hasText: 'That file is not valid JSON.' })).toBeVisible();
-    await expect(page.getByTestId('task-row')).toHaveCount(8);
+    await expect(page.getByTestId('task-row')).toHaveCount(9);
 
     // Valid import: edit the exported backup and confirm replacement.
     backup.data.tasks = backup.data.tasks.map(
@@ -1248,7 +1269,7 @@ test.describe('Tasks UI', () => {
     await expect(confirm).not.toContainText('list');
     await confirm.getByRole('button', { name: 'Replace data' }).click();
     await expect(confirm).toHaveCount(0);
-    await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Fresh from backup', exact: true }),
     ).toBeVisible();
@@ -1332,13 +1353,15 @@ test.describe('Tasks UI', () => {
 
     await input.fill('Send status update #Work ');
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('task-row')).toHaveCount(9);
+    await expect(page.getByTestId('task-row')).toHaveCount(0);
     await page.keyboard.press('Escape');
 
+    await page.getByTestId('nav-all').click();
     const row = page.getByTestId('task-row').filter({ hasText: 'Send status update' });
     await expect(row).toBeVisible();
     await expect(row).toContainText('Tomorrow');
-    await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+    await expect(row).toContainText('#work');
+    await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
   });
 
   test('subtasks are task elements: cycle from the row, edit their own pop-up, add nested subtasks, and persist', async ({
@@ -1568,6 +1591,7 @@ test.describe('Tasks UI', () => {
     await subtaskInput.press('Enter');
     await page.getByTestId('quick-add-subtask-mode').getByRole('button', { name: 'Done' }).click();
     await page.keyboard.press('Escape');
+    await page.getByTestId('nav-all').click();
 
     const moveRow = () => page.getByTestId('task-row').filter({ hasText: 'Move me' });
     const targetRow = () => page.getByTestId('task-row').filter({ hasText: 'Drop target' });
@@ -1746,7 +1770,7 @@ test.describe('Tasks UI', () => {
     await replace.getByRole('button', { name: 'Replace data' }).click();
 
     // v1 embedded subtasks became their own open task elements (todo) and lists are discarded.
-    await expect(page.getByTestId('task-row')).toHaveCount(8);
+    await expect(page.getByTestId('task-row')).toHaveCount(9);
     await expect(page.getByTestId('sidebar')).not.toContainText('Lists');
     const migratedRow = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });
     await expect(migratedRow).not.toContainText('1/2');
@@ -1874,7 +1898,7 @@ test.describe('Tasks UI', () => {
     await openFresh(page);
     await check('empty Inbox');
     await loadSamples(page);
-    await check('Inbox with tasks');
+    await check('All tasks with tasks');
 
     await page.keyboard.press('t');
     await check('Quick Add');
@@ -2277,18 +2301,18 @@ test.describe('Tasks UI', () => {
         await expect(root).toHaveAttribute('data-swipe-ready', 'true');
         const transform = await surface.evaluate((el) => (el as HTMLElement).style.transform);
         expect(transform).toMatch(/translate3d\(-\d/);
-        await expect(leftCue).toContainText('Today');
+        await expect(leftCue).toContainText('All tasks');
         await expect
           .poll(() => leftCue.evaluate((el) => Number(getComputedStyle(el).opacity)))
           .toBeGreaterThan(0.5);
       });
-      await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
       await swipeOnPage(page, -110, 0);
-      await expect(page.getByRole('heading', { level: 1, name: 'Upcoming' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 
       // Swipe right goes back, and wraps from Inbox to Completed.
       await swipeOnPage(page, 110, 0);
-      await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
       await swipeOnPage(page, 110, 0);
       await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
       await swipeOnPage(page, 110, 0);
@@ -2305,7 +2329,7 @@ test.describe('Tasks UI', () => {
       // Start the second swipe before the first transition has settled.
       await swipeOnPage(page, -110, 0);
       await swipeOnPage(page, -110, 0);
-      await expect(page.getByRole('heading', { level: 1, name: 'Upcoming' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 
       await swipeOnPage(page, 110, 0);
       await swipeOnPage(page, 110, 0);

@@ -5,6 +5,7 @@ import type { View } from '../types';
 describe('hash routing', () => {
   const views: View[] = [
     { kind: 'inbox' },
+    { kind: 'all' },
     { kind: 'today' },
     { kind: 'upcoming' },
     { kind: 'calendar' },
@@ -34,5 +35,6 @@ describe('hash routing', () => {
     expect(viewKey({ kind: 'tag', tag: 'work' })).toBe('tag:work');
     expect(viewKey({ kind: 'tag', tag: 'work/client' })).toBe('tag:work/client');
     expect(viewKey({ kind: 'calendar' })).toBe('calendar');
+    expect(viewKey({ kind: 'all' })).toBe('all');
   });
 });

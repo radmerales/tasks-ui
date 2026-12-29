@@ -9,9 +9,16 @@ export function tagMatches(tags: string[], tag: string): boolean {
   return tags.some((entry) => entry === tag || entry.startsWith(`${tag}/`));
 }
 
-/** Open root tasks across the workspace. Subtasks live under their parents. */
+/** Open untagged root tasks in the Inbox. Subtasks live under their parents. */
 export function getInboxOpenCount(data: AppData): number {
-  return data.tasks.filter((task) => task.parentId === null && isTaskOpen(task)).length;
+  return data.tasks.filter(
+    (task) => task.parentId === null && isTaskOpen(task) && task.tags.length === 0,
+  ).length;
+}
+
+/** Total root tasks across every tag and status. */
+export function getAllTasksCount(data: AppData): number {
+  return data.tasks.filter((task) => task.parentId === null).length;
 }
 
 /** Open tasks (including dated subtasks) that are due today or overdue. */
@@ -38,7 +45,7 @@ function sortByDueThenOrder(a: Task, b: Task): number {
 
 /**
  * Returns the tasks that belong to a view, already in display order.
- * Inbox, tags, and completed keep subtasks nested under their parents. Dated views
+ * Inbox (untagged), All tasks, tags, and completed keep subtasks nested under their parents. Dated views
  * (Today, Upcoming) also include dated subtasks as standalone entries in addition
  * to rendering them under their parents.
  * Callers pass today's local date so date logic stays deterministic and testable.
@@ -48,7 +55,18 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
 
   switch (view.kind) {
     case 'inbox':
-      return roots.filter(isTaskOpen).sort(sortByOrder);
+      return roots
+        .filter((task) => isTaskOpen(task) && task.tags.length === 0)
+        .sort(sortByOrder);
+    case 'all': {
+      const open = roots.filter(isTaskOpen).sort(sortByOrder);
+      const done = roots
+        .filter(isTaskDone)
+        .sort((a, b) =>
+          (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt),
+        );
+      return [...open, ...done];
+    }
     case 'today':
       return data.tasks
         .filter(
@@ -103,7 +121,9 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
 
   switch (view.kind) {
     case 'inbox':
-      return isTaskOpen(task);
+      return isTaskOpen(task) && task.tags.length === 0;
+    case 'all':
+      return true;
     case 'today':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today;
     case 'upcoming':

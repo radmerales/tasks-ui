@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays } from './dates';
 import { createSampleData } from './sample-data';
 import {
+  getAllTasksCount,
   getCompletedCount,
   getInboxOpenCount,
   getTasksForView,
@@ -39,11 +40,12 @@ function makeData(tasks: Task[]): AppData {
 }
 
 describe('view selectors', () => {
-  it('returns open root tasks in Inbox ordered by manual order', () => {
+  it('returns only untagged open root tasks in Inbox ordered by manual order', () => {
     const data = makeData([
       makeTask({ id: 'a', order: 1 }),
       makeTask({ id: 'b', order: 3 }),
       makeTask({ id: 'c', order: 2 }),
+      makeTask({ id: 'tagged', tags: ['work'], order: 5 }),
       makeTask({ id: 'd', status: 'done', order: 9 }),
       makeTask({ id: 'child-of-a', parentId: 'a', order: 99 }),
     ]);
@@ -53,6 +55,25 @@ describe('view selectors', () => {
       'b',
       'c',
       'a',
+    ]);
+  });
+
+  it('returns every root task in All tasks with open tasks before completed ones', () => {
+    const data = makeData([
+      makeTask({ id: 'open-low', order: 1 }),
+      makeTask({ id: 'tagged', tags: ['work'], order: 4 }),
+      makeTask({ id: 'open-high', order: 3 }),
+      makeTask({ id: 'done-old', status: 'done', completedAt: '2026-12-25T10:00:00.000Z' }),
+      makeTask({ id: 'done-new', status: 'done', completedAt: '2026-12-26T10:00:00.000Z' }),
+      makeTask({ id: 'child', parentId: 'open-low', order: 99 }),
+    ]);
+
+    expect(getTasksForView(data, { kind: 'all' }, TODAY).map((task) => task.id)).toEqual([
+      'tagged',
+      'open-high',
+      'open-low',
+      'done-new',
+      'done-old',
     ]);
   });
 
@@ -126,7 +147,8 @@ describe('view selectors', () => {
   it('computes sidebar counts and matches created tasks to views', () => {
     const data = createSampleData(TODAY, new Date('2026-12-27T12:00:00.000Z'));
 
-    expect(getInboxOpenCount(data)).toBe(8);
+    expect(getInboxOpenCount(data)).toBe(0);
+    expect(getAllTasksCount(data)).toBe(9);
     expect(getTodayCount(data.tasks, TODAY)).toBe(3);
     expect(getCompletedCount(data.tasks)).toBe(1);
 
@@ -135,7 +157,12 @@ describe('view selectors', () => {
     expect(taskMatchesView(todayTask, { kind: 'upcoming' }, TODAY)).toBe(false);
     expect(taskMatchesView(todayTask, { kind: 'tag', tag: 'work' }, TODAY)).toBe(true);
     expect(taskMatchesView(todayTask, { kind: 'tag', tag: 'home' }, TODAY)).toBe(false);
-    expect(taskMatchesView(todayTask, { kind: 'inbox' }, TODAY)).toBe(true);
+    expect(taskMatchesView(todayTask, { kind: 'inbox' }, TODAY)).toBe(false);
+    expect(taskMatchesView(todayTask, { kind: 'all' }, TODAY)).toBe(true);
+
+    const untagged = makeTask({ id: 'untagged' });
+    expect(taskMatchesView(untagged, { kind: 'inbox' }, TODAY)).toBe(true);
+    expect(taskMatchesView(untagged, { kind: 'all' }, TODAY)).toBe(true);
 
     expect(taskMatchesView(todayTask, { kind: 'calendar' }, TODAY)).toBe(true);
     expect(

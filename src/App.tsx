@@ -9,6 +9,7 @@ import {
   Download,
   Inbox,
   Keyboard,
+  ListChecks,
   Plus,
   Tag as TagIcon,
   TriangleAlert,
@@ -417,7 +418,7 @@ export default function App() {
     replaceData(restored);
     setDetailTaskId(null);
     setQuickAddOpen(false);
-    navigate({ kind: 'inbox' });
+    navigate({ kind: 'all' });
     const subtaskCount = restored.tasks.filter((task) => task.parentId !== null).length;
     const rootCount = restored.tasks.length - subtaskCount;
     toast({
@@ -440,10 +441,19 @@ export default function App() {
         id: 'go-inbox',
         group: 'Go to',
         label: 'Inbox',
-        description: 'Open all open tasks',
-        keywords: 'home open navigate',
+        description: 'Open untagged tasks',
+        keywords: 'home open navigate untagged',
         icon: <Inbox size={17} />,
         onSelect: () => navigate({ kind: 'inbox' }),
+      },
+      {
+        id: 'go-all',
+        group: 'Go to',
+        label: 'All tasks',
+        description: 'Open every task across tags and statuses',
+        keywords: 'all everything tasks tagged open navigate',
+        icon: <ListChecks size={17} />,
+        onSelect: () => navigate({ kind: 'all' }),
       },
       {
         id: 'go-today',
