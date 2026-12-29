@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { cn } from '../lib/cn';
 import { LIMITS } from '../lib/constants';
-import { formatDueLabel, formatWeekdayDate } from '../lib/dates';
+import { formatDateRangeLabel, formatWeekdayDate } from '../lib/dates';
 import {
   appendText,
   collectTagSuggestions,
@@ -96,6 +96,8 @@ export function QuickAdd({
   const [contextTag, setContextTag] = useState<string | null>(initial.tag);
   const [input, setInput] = useState('');
   const [dueDate, setDueDate] = useState<string | null>(initial.dueDate);
+  const [endDate, setEndDate] = useState<string | null>(null);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -170,7 +172,7 @@ export function QuickAdd({
     active?.scrollIntoView?.({ block: 'nearest' });
   }, [highlightedIndex, showSuggestions, suggestionMode]);
 
-  const dueLabel = dueDate ? formatDueLabel(dueDate, today) : 'Due date';
+  const dueLabel = dueDate ? formatDateRangeLabel(dueDate, endDate, today) : 'Due date';
 
   function focusInput() {
     inputRef.current?.focus();
@@ -194,6 +196,7 @@ export function QuickAdd({
 
   function selectDate(date: string) {
     setDueDate(date);
+    setEndDate(null);
     setInput('');
     setActiveIndex(0);
     setSuggestionsDismissed(false);
@@ -218,6 +221,7 @@ export function QuickAdd({
     setSegments(contextSegments(contextTag));
     setInput('');
     setDueDate(initial.dueDate);
+    setEndDate(null);
     setActiveIndex(0);
     setSuggestionsDismissed(false);
     setError(null);
@@ -254,7 +258,10 @@ export function QuickAdd({
 
     const consumed = consumeQuickAddValue(segments, value, { today });
     setSegments(consumed.segments);
-    if (consumed.dueDate) setDueDate(consumed.dueDate);
+    if (consumed.dueDate) {
+      setDueDate(consumed.dueDate);
+      setEndDate(null);
+    }
     setInput(consumed.pending);
   }
 
@@ -367,6 +374,7 @@ export function QuickAdd({
       title: finalized.title,
       tags: finalized.tags,
       dueDate: effectiveDueDate,
+      endDate: finalized.dueDate ? null : endDate,
     });
 
     if (!task) {
@@ -374,7 +382,10 @@ export function QuickAdd({
       return;
     }
 
-    if (finalized.dueDate) setDueDate(finalized.dueDate);
+    if (finalized.dueDate) {
+      setDueDate(finalized.dueDate);
+      setEndDate(null);
+    }
     setSegments(contextSegments(contextTag));
     setInput('');
     setActiveIndex(0);
@@ -557,7 +568,7 @@ export function QuickAdd({
           </div>
         ) : (
         <div className="flex flex-wrap items-center gap-1.5 px-3 pt-1.5 pb-3">
-          <Popover.Root>
+          <Popover.Root open={datePickerOpen} onOpenChange={setDatePickerOpen}>
             <Popover.Trigger asChild>
               <button
                 type="button"
@@ -576,9 +587,15 @@ export function QuickAdd({
               </button>
             </Popover.Trigger>
             <DatePickerContent
+              key={datePickerOpen ? 'date-picker-open' : 'date-picker-closed'}
               value={dueDate}
+              endValue={endDate}
               today={today}
-              onChange={setDueDate}
+              onRangeChange={(start, end) => {
+                setDueDate(start);
+                setEndDate(start && end && end > start ? end : null);
+              }}
+              onCloseAfterSelect={() => setDatePickerOpen(false)}
               quickAdd
             />
           </Popover.Root>

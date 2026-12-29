@@ -170,6 +170,7 @@ function SubtaskItem({
   onDropTask,
 }: SubtaskItemProps) {
   const { updateTask } = useTasks();
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const { onContextMenu, menu } = useTaskContextMenu({
     task,
     allTasks,
@@ -288,7 +289,7 @@ function SubtaskItem({
           }}
         >
           {task.dueDate !== null && (
-            <Popover.Root>
+            <Popover.Root open={datePickerOpen} onOpenChange={setDatePickerOpen}>
               <Popover.Trigger asChild>
                 <button
                   type="button"
@@ -313,9 +314,17 @@ function SubtaskItem({
                 </button>
               </Popover.Trigger>
               <DatePickerContent
+                key={datePickerOpen ? 'date-picker-open' : 'date-picker-closed'}
                 value={task.dueDate}
+                endValue={task.endDate}
                 today={today}
-                onChange={(dueDate) => updateTask(task.id, { dueDate })}
+                onRangeChange={(start, end) =>
+                  updateTask(task.id, {
+                    dueDate: start,
+                    endDate: start && end && end > start ? end : null,
+                  })
+                }
+                onCloseAfterSelect={() => setDatePickerOpen(false)}
               />
             </Popover.Root>
           )}
@@ -432,6 +441,7 @@ export function TaskRow({
 
   const contentRef = useRef<HTMLDivElement>(null);
   const [overflowLayout, setOverflowLayout] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const visibleTags = task.tags.slice(0, MAX_VISIBLE_TAGS);
   const hiddenTagCount = task.tags.length - visibleTags.length;
   const openSubtasks = isDone ? [] : getOpenSubtasks(allTasks, task.id);
@@ -586,7 +596,7 @@ export function TaskRow({
           {(() => {
             const dateControl =
               task.dueDate !== null ? (
-                <Popover.Root>
+                <Popover.Root open={datePickerOpen} onOpenChange={setDatePickerOpen}>
                   <Popover.Trigger asChild>
                     <button
                       type="button"
@@ -612,9 +622,17 @@ export function TaskRow({
                     </button>
                   </Popover.Trigger>
                   <DatePickerContent
+                    key={datePickerOpen ? 'date-picker-open' : 'date-picker-closed'}
                     value={task.dueDate}
+                    endValue={task.endDate}
                     today={today}
-                    onChange={(dueDate) => updateTask(task.id, { dueDate })}
+                    onRangeChange={(start, end) =>
+                      updateTask(task.id, {
+                        dueDate: start,
+                        endDate: start && end && end > start ? end : null,
+                      })
+                    }
+                    onCloseAfterSelect={() => setDatePickerOpen(false)}
                   />
                 </Popover.Root>
               ) : null;

@@ -472,8 +472,12 @@ test.describe('Tasks UI', () => {
     await expect(popover).toBeVisible();
     await expect(dialog).toHaveCount(0);
 
-    // Choosing a date closes the calendar and still never opens the task pop-up.
-    await popover.locator('button[aria-pressed]').first().click();
+    // Choosing a start date keeps the calendar open; the second click picks the end date.
+    const rangeDate = popover.locator('button[aria-pressed]').first();
+    await rangeDate.click();
+    await expect(popover).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await rangeDate.click();
     await expect(popover).toBeHidden();
     await expect(dialog).toHaveCount(0);
 
@@ -485,6 +489,30 @@ test.describe('Tasks UI', () => {
     await expect(dialog).toHaveCount(0);
   });
 
+  test('task row date quick selects require a start and end click', async ({ page }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    await page.getByLabel('Task title').fill('Quick select range @today ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+
+    const row = page.getByTestId('task-row').filter({ hasText: 'Quick select range' });
+    const due = row.getByTestId('task-due-date');
+    const popover = page.locator('[data-radix-popper-content-wrapper]');
+
+    await due.click();
+    await popover.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+    await expect(popover).toBeVisible();
+    await expect(due).toHaveText('Tomorrow');
+    await popover.getByRole('button', { name: 'Next week', exact: true }).click();
+    await expect(popover).toBeHidden();
+
+    const today = formatLocalDate(new Date());
+    await expect(due).toHaveText(
+      formatDateRangeLabel(addDays(today, 1), addDays(today, 7), today),
+    );
+  });
+
   test('clicking outside quick add closes and defocuses the add task panel', async ({ page }) => {
     await openFresh(page);
     await page.keyboard.press('t');
@@ -494,6 +522,8 @@ test.describe('Tasks UI', () => {
     // Interactions inside quick add stay open, including the portaled due date popover.
     await page.getByRole('button', { name: 'Set a due date' }).click();
     const popover = page.locator('[data-radix-popper-content-wrapper]');
+    await expect(popover).toBeVisible();
+    await popover.getByRole('button', { name: 'Tomorrow' }).click();
     await expect(popover).toBeVisible();
     await popover.getByRole('button', { name: 'Tomorrow' }).click();
     await expect(popover).toBeHidden();
@@ -1417,6 +1447,9 @@ test.describe('Tasks UI', () => {
     const datePopover = page.locator('[data-radix-popper-content-wrapper]');
     await expect(datePopover).toBeVisible();
     await datePopover.getByRole('button', { name: 'Tomorrow' }).click();
+    await expect(datePopover).toBeVisible();
+    await datePopover.getByRole('button', { name: 'Tomorrow' }).click();
+    await expect(datePopover).toBeHidden();
     await expect(
       page.getByTestId('quick-add').getByRole('button', { name: /Due Tomorrow/ }),
     ).toBeVisible();
