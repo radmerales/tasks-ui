@@ -48,7 +48,7 @@ function sortByDueThenOrder(a: Task, b: Task): number {
 /**
  * Returns the tasks that belong to a view, already in display order.
  * Inbox (untagged), All tasks, tags, and completed keep subtasks nested under their parents. Dated views
- * (Today, Upcoming) also include dated subtasks as standalone entries in addition
+ * (Today) also include dated subtasks as standalone entries in addition
  * to rendering them under their parents.
  * Callers pass today's local date so date logic stays deterministic and testable.
  */
@@ -74,10 +74,6 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
         .filter(
           (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
         )
-        .sort(sortByDueThenOrder);
-    case 'upcoming':
-      return data.tasks
-        .filter((task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate > today)
         .sort(sortByDueThenOrder);
     case 'calendar':
       return roots
@@ -130,8 +126,6 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
       return true;
     case 'today':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today;
-    case 'upcoming':
-      return isTaskOpen(task) && task.dueDate !== null && task.dueDate > today;
     case 'calendar':
       return task.dueDate !== null;
     case 'completed':

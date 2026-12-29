@@ -221,7 +221,7 @@ export function formatDateRangeLabel(
   return `${startLabel} – ${formatShortDate(end, start)}`;
 }
 
-/** Heading used when grouping upcoming tasks by day. */
+/** Heading used when grouping tasks by due date. */
 export function formatUpcomingHeading(date: string, today: string): string {
   const diff = daysBetween(today, date);
   if (diff === 1) return `Tomorrow · ${formatWeekdayDate(date)}`;

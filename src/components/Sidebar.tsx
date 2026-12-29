@@ -3,7 +3,6 @@ import {
   BarChart3,
   Calendar,
   CalendarDays,
-  CalendarRange,
   ChevronDown,
   ChevronRight,
   CircleCheck,
@@ -365,15 +364,6 @@ export function SidebarContent({
               count={todayCount}
               onClick={() => go({ kind: 'today' })}
               testId="nav-today"
-            />
-          </li>
-          <li>
-            <NavRow
-              active={isViewActive(view, { kind: 'upcoming' })}
-              icon={<CalendarRange size={17} />}
-              label="Upcoming"
-              onClick={() => go({ kind: 'upcoming' })}
-              testId="nav-upcoming"
             />
           </li>
           <li>

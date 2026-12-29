@@ -2,7 +2,6 @@ import {
   BarChart3,
   Calendar,
   CalendarDays,
-  CalendarRange,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -85,12 +84,6 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
         icon: <CalendarDays size={17} aria-hidden="true" />,
       };
     }
-    case 'upcoming':
-      return {
-        title: 'Upcoming',
-        subtitle: tasks.length === 0 ? 'Nothing scheduled' : `${countLabel} scheduled`,
-        icon: <CalendarRange size={17} aria-hidden="true" />,
-      };
     case 'calendar':
       return {
         title: 'Calendar',
@@ -471,16 +464,6 @@ export function TaskViewContent({
             <AddButton />
           </EmptyState>
         );
-      case 'upcoming':
-        return (
-          <EmptyState
-            icon={<CalendarRange size={27} strokeWidth={1.6} />}
-            title="No upcoming tasks"
-            description="Give a task a due date and it will show up here, grouped by day."
-          >
-            <AddButton />
-          </EmptyState>
-        );
       case 'completed':
         return (
           <EmptyState
@@ -504,10 +487,33 @@ export function TaskViewContent({
 
   switch (view.kind) {
     case 'inbox':
-    case 'all':
     case 'tag':
     case 'insights':
       return <TaskRows {...rowProps} tasks={tasks} />;
+
+    case 'all': {
+      const groups = groupTasksByDate(tasks);
+      const undated = tasks.filter((task) => task.dueDate === null);
+      return (
+        <div className="space-y-5">
+          {groups.map((group) => (
+            <section key={group.date} aria-label={`Tasks due ${formatWeekdayDate(group.date)}`}>
+              <SectionHeader
+                label={formatUpcomingHeading(group.date, today)}
+                count={group.tasks.length}
+              />
+              <TaskRows {...rowProps} tasks={group.tasks} />
+            </section>
+          ))}
+          {undated.length > 0 && (
+            <section aria-label="Tasks with no date">
+              <SectionHeader label="No date" count={undated.length} />
+              <TaskRows {...rowProps} tasks={undated} />
+            </section>
+          )}
+        </div>
+      );
+    }
 
     case 'completed':
       return <TaskRows {...rowProps} tasks={tasks} />;
@@ -537,21 +543,5 @@ export function TaskViewContent({
       );
     }
 
-    case 'upcoming': {
-      const groups = groupTasksByDate(tasks);
-      return (
-        <div className="space-y-5">
-          {groups.map((group) => (
-            <section key={group.date} aria-label={`Tasks due ${formatWeekdayDate(group.date)}`}>
-              <SectionHeader
-                label={formatUpcomingHeading(group.date, today)}
-                count={group.tasks.length}
-              />
-              <TaskRows {...rowProps} tasks={group.tasks} />
-            </section>
-          ))}
-        </div>
-      );
-    }
   }
 }

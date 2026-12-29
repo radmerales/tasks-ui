@@ -7,7 +7,6 @@ describe('hash routing', () => {
     { kind: 'inbox' },
     { kind: 'all' },
     { kind: 'today' },
-    { kind: 'upcoming' },
     { kind: 'calendar' },
     { kind: 'completed' },
     { kind: 'tag', tag: 'deep work' },
@@ -28,6 +27,8 @@ describe('hash routing', () => {
     expect(parseHash('#/list/legacy-id')).toEqual({ kind: 'inbox' });
     expect(parseHash('#/tag/%E0%A4%A')).toEqual({ kind: 'inbox' });
     expect(parseHash('#/today/extra')).toEqual({ kind: 'inbox' });
+    expect(parseHash('#/upcoming')).toEqual({ kind: 'all' });
+    expect(parseHash('#/upcoming/extra')).toEqual({ kind: 'inbox' });
   });
 
   it('produces stable view keys', () => {

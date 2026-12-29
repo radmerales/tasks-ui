@@ -3,7 +3,6 @@ import {
   BarChart3,
   Calendar,
   CalendarDays,
-  CalendarRange,
   CircleCheck,
   Download,
   Inbox,
@@ -476,15 +475,6 @@ export default function App() {
         keywords: 'open navigate due',
         icon: <CalendarDays size={17} />,
         onSelect: () => navigate({ kind: 'today' }),
-      },
-      {
-        id: 'go-upcoming',
-        group: 'Go to',
-        label: 'Upcoming',
-        description: 'Future tasks grouped by day',
-        keywords: 'open navigate schedule future',
-        icon: <CalendarRange size={17} />,
-        onSelect: () => navigate({ kind: 'upcoming' }),
       },
       {
         id: 'go-calendar',

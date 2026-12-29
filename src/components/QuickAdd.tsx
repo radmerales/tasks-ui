@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { cn } from '../lib/cn';
 import { LIMITS } from '../lib/constants';
-import { addDays, formatDueLabel, formatWeekdayDate } from '../lib/dates';
+import { formatDueLabel, formatWeekdayDate } from '../lib/dates';
 import {
   appendText,
   collectTagSuggestions,
@@ -55,11 +55,6 @@ function initialContext(view: View, today: string) {
     case 'calendar':
       return {
         dueDate: today as string | null,
-        tag: null as string | null,
-      };
-    case 'upcoming':
-      return {
-        dueDate: addDays(today, 1) as string | null,
         tag: null as string | null,
       };
     case 'tag':

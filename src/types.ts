@@ -37,7 +37,6 @@ export type View =
   | { kind: 'inbox' }
   | { kind: 'all' }
   | { kind: 'today' }
-  | { kind: 'upcoming' }
   | { kind: 'calendar' }
   | { kind: 'completed' }
   | { kind: 'insights' }

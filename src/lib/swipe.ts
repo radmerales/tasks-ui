@@ -14,7 +14,6 @@ const PRIMARY_VIEWS: readonly View[] = [
   { kind: 'inbox' },
   { kind: 'all' },
   { kind: 'today' },
-  { kind: 'upcoming' },
   { kind: 'calendar' },
   { kind: 'completed' },
   { kind: 'insights' },

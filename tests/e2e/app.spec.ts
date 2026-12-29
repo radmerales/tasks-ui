@@ -586,7 +586,7 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('seeded tasks, Today, Upcoming, completion with undo, and Completed view', async ({ page }) => {
+  test('seeded tasks, Today, All tasks date groups, completion with undo, and Completed view', async ({ page }) => {
     await openFresh(page);
     await loadSamples(page);
     // All tasks shows every root task; sample tasks are all tagged, so Inbox is empty.
@@ -654,11 +654,19 @@ test.describe('Tasks UI', () => {
     await expect(page.getByTestId('task-row')).toHaveCount(2);
     await page.keyboard.press('Escape');
 
-    await page.getByTestId('nav-upcoming').click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Upcoming' })).toBeVisible();
-    await expect(page.getByTestId('task-row')).toHaveCount(3);
+    await expect(page.getByTestId('nav-upcoming')).toHaveCount(0);
+    await page.getByTestId('nav-all').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
+    await expect(page.getByTestId('task-row')).toHaveCount(11);
     const today = formatLocalDate(new Date());
+    await expect(
+      page.getByRole('heading', { name: formatWeekdayDate(addDays(today, -2)) }),
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: formatWeekdayDate(today) })).toBeVisible();
     await expect(page.getByRole('heading', { name: /Tomorrow ·/ })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: formatWeekdayDate(addDays(today, 2)) }),
+    ).toBeVisible();
     await expect(
       page.getByRole('heading', { name: formatWeekdayDate(addDays(today, 4)) }),
     ).toBeVisible();
@@ -667,6 +675,19 @@ test.describe('Tasks UI', () => {
     const demoRow = page.getByTestId('task-row').filter({ hasText: 'Prepare sprint demo' });
     await expect(demoRow.getByTestId('task-status')).toHaveAttribute('data-status', 'doing');
     await expect(demoRow.getByTestId('status-doing-fill')).toBeVisible();
+
+    // Undated tasks sit together at the bottom under a No date heading.
+    const noDateHeading = page.getByRole('heading', { name: 'No date' });
+    await expect(noDateHeading).toBeVisible();
+    const lastDatedHeading = page.getByRole('heading', {
+      name: formatWeekdayDate(addDays(today, 4)),
+    });
+    const noDateBox = await noDateHeading.boundingBox();
+    const lastDatedBox = await lastDatedHeading.boundingBox();
+    expect(noDateBox && lastDatedBox && noDateBox.y > lastDatedBox.y).toBe(true);
+    const undatedSection = page.locator('section[aria-label="Tasks with no date"]');
+    await expect(undatedSection.getByTestId('task-row')).toHaveCount(3);
+    await expect(undatedSection).toContainText('Check budget');
 
     // Complete two tasks (Review is already doing; Pay rent needs todo -> doing -> done).
     await page.getByTestId('nav-today').click();
@@ -1932,8 +1953,6 @@ test.describe('Tasks UI', () => {
 
     await page.getByTestId('nav-today').click();
     await check('Today');
-    await page.getByTestId('nav-upcoming').click();
-    await check('Upcoming');
     await page.getByTestId('nav-calendar').click();
     await check('Calendar');
     await page.getByTestId('nav-completed').click();

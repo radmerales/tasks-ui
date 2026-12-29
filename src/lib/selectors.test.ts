@@ -96,22 +96,26 @@ describe('view selectors', () => {
     expect(split.today.map((task) => task.id)).toEqual(['today-high', 'today-low']);
   });
 
-  it('returns only future open tasks for Upcoming, grouped by date', () => {
+  it('groups dated tasks by date and leaves undated tasks for the bottom of All tasks', () => {
     const data = makeData([
       makeTask({ id: 'today', dueDate: TODAY }),
       makeTask({ id: 'later-b', dueDate: '2026-12-30', order: 1 }),
       makeTask({ id: 'later-a', dueDate: '2026-12-30', order: 4 }),
       makeTask({ id: 'tomorrow', dueDate: '2026-12-28' }),
       makeTask({ id: 'done', dueDate: '2026-12-29', status: 'done' }),
+      makeTask({ id: 'undated', order: 9 }),
     ]);
 
-    const upcoming = getTasksForView(data, { kind: 'upcoming' }, TODAY);
-    expect(upcoming.map((task) => task.id)).toEqual(['tomorrow', 'later-a', 'later-b']);
-
-    const groups = groupTasksByDate(upcoming);
-    expect(groups).toHaveLength(2);
-    expect(groups[0]?.date).toBe('2026-12-28');
-    expect(groups[1]?.tasks.map((task) => task.id)).toEqual(['later-a', 'later-b']);
+    const all = getTasksForView(data, { kind: 'all' }, TODAY);
+    const groups = groupTasksByDate(all);
+    expect(groups.map((group) => group.date)).toEqual([
+      TODAY,
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-30',
+    ]);
+    expect(groups[3]?.tasks.map((task) => task.id)).toEqual(['later-a', 'later-b']);
+    expect(all.filter((task) => task.dueDate === null).map((task) => task.id)).toEqual(['undated']);
   });
 
   it('returns completed tasks newest first and filters by exact or nested tags', () => {
@@ -155,7 +159,6 @@ describe('view selectors', () => {
 
     const todayTask = data.tasks.find((task) => task.id === 'sample-review-brief')!;
     expect(taskMatchesView(todayTask, { kind: 'today' }, TODAY)).toBe(true);
-    expect(taskMatchesView(todayTask, { kind: 'upcoming' }, TODAY)).toBe(false);
     expect(taskMatchesView(todayTask, { kind: 'tag', tag: 'work' }, TODAY)).toBe(true);
     expect(taskMatchesView(todayTask, { kind: 'tag', tag: 'home' }, TODAY)).toBe(false);
     expect(taskMatchesView(todayTask, { kind: 'inbox' }, TODAY)).toBe(false);
