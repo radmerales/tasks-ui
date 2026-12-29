@@ -310,7 +310,9 @@ export function TaskViewContent({
         data={data}
         today={today}
         onOpenTask={onOpenTask}
+        onAddSubtask={onAddSubtask}
         onToggleTask={onToggleTask}
+        onRequestDeleteTask={onRequestDeleteTask}
         onMoveTask={onMoveTask}
         onMoveTaskToDate={onMoveTaskToDate}
       />

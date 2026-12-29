@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
   useCallback,
@@ -23,6 +23,11 @@ import {
   startOfMonth,
 } from '../lib/dates';
 import { useTasks } from '../lib/store';
+import {
+  collectTagSuggestions,
+  filterTagSuggestions,
+  getActiveTagQuery,
+} from '../lib/quick-add';
 import { parseQuickAdd, tagColorIndex } from '../lib/tags';
 import {
   statusActionLabel,
@@ -30,6 +35,8 @@ import {
   statusPreviousActionLabel,
 } from '../lib/task-status';
 import type { AppData, Task, TaskDropPosition } from '../types';
+import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { useTaskContextMenu } from './TaskContextMenu';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const BAR_TOP = 34;
@@ -40,7 +47,9 @@ interface CalendarViewProps {
   data: AppData;
   today: string;
   onOpenTask: (task: Task) => void;
+  onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task, reverse?: boolean) => void;
+  onRequestDeleteTask: (task: Task) => void;
   onMoveTask: (taskId: string, targetId: string, position: TaskDropPosition) => void;
   onMoveTaskToDate: (
     taskId: string,
@@ -112,6 +121,8 @@ function rangeForResize(
 
 interface CalendarTaskBarProps {
   task: Task;
+  allTasks: Task[];
+  today: string;
   colorIndex: number | null;
   draggedTaskId: string | null;
   activeDrop: 'before' | 'after' | null;
@@ -121,7 +132,9 @@ interface CalendarTaskBarProps {
   showStartHandle: boolean;
   showEndHandle: boolean;
   onOpen: (task: Task) => void;
+  onAddSubtask: (task: Task) => void;
   onToggle: (task: Task, reverse?: boolean) => void;
+  onRequestDelete: (task: Task) => void;
   onDragStartBar: (event: DragEvent<HTMLElement>, task: Task) => void;
   onDragEndBar: () => void;
   onDragOverBar: (
@@ -145,6 +158,8 @@ interface CalendarTaskBarProps {
 
 function CalendarTaskBar({
   task,
+  allTasks,
+  today,
   colorIndex,
   draggedTaskId,
   activeDrop,
@@ -154,7 +169,9 @@ function CalendarTaskBar({
   showStartHandle,
   showEndHandle,
   onOpen,
+  onAddSubtask,
   onToggle,
+  onRequestDelete,
   onDragStartBar,
   onDragEndBar,
   onDragOverBar,
@@ -163,6 +180,15 @@ function CalendarTaskBar({
   onResizeStart,
   onResizeKey,
 }: CalendarTaskBarProps) {
+  const { onContextMenu, menu } = useTaskContextMenu({
+    task,
+    allTasks,
+    today,
+    onOpen,
+    onAddSubtask,
+    onToggle,
+    onRequestDelete,
+  });
   const isDone = task.status === 'done';
   const isDragging = draggedTaskId === task.id;
   const toneClass =
@@ -225,6 +251,7 @@ function CalendarTaskBar({
         onDropBar(event, task, dropPosition(event));
       }}
       onClick={() => onOpen(task)}
+      onContextMenu={onContextMenu}
       title={
         isDone
           ? task.title
@@ -305,6 +332,8 @@ function CalendarTaskBar({
         {task.title}
       </button>
 
+      {menu}
+
       {showEndHandle && (
         <button
           type="button"
@@ -331,6 +360,7 @@ interface CalendarQuickAddAnchor {
 interface CalendarQuickAddProps {
   anchor: CalendarQuickAddAnchor;
   tagColors: Record<string, number>;
+  tasks: Task[];
   onCreate: (draft: {
     title: string;
     tags: string[];
@@ -340,18 +370,66 @@ interface CalendarQuickAddProps {
   onClose: () => void;
 }
 
+/** Finds a trailing #tag token anywhere in the single-line prompt input. */
+function getTrailingTagContext(
+  value: string,
+): { query: string; tokenStart: number } | null {
+  const match = /(^|\s)(\S*)$/u.exec(value);
+  if (!match) return null;
+  const token = match[2] ?? '';
+  const query = getActiveTagQuery(token);
+  if (query === null) return null;
+  return { query, tokenStart: match.index + (match[1]?.length ?? 0) };
+}
+
 /** Small native-style task prompt anchored beside a clicked calendar day. */
 function CalendarQuickAdd({
   anchor,
   tagColors,
+  tasks,
   onCreate,
   onClose,
 }: CalendarQuickAddProps) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
   const parsed = useMemo(() => parseQuickAdd(value), [value]);
+  const allTagSuggestions = useMemo(() => collectTagSuggestions(tasks), [tasks]);
+  const tagContext = useMemo(() => getTrailingTagContext(value), [value]);
+  const tagSuggestions = useMemo(
+    () =>
+      tagContext
+        ? filterTagSuggestions(allTagSuggestions, tagContext.query)
+        : [],
+    [allTagSuggestions, tagContext],
+  );
+  const showSuggestions =
+    tagContext !== null && !suggestionsDismissed && tagSuggestions.length > 0;
+  const highlightedIndex = Math.min(
+    activeIndex,
+    Math.max(0, tagSuggestions.length - 1),
+  );
+
+  useEffect(() => {
+    if (!showSuggestions) return;
+    listboxRef.current
+      ?.querySelector<HTMLElement>(`[data-suggestion-index="${highlightedIndex}"]`)
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [highlightedIndex, showSuggestions]);
+
+  function selectTag(tag: string) {
+    if (!tagContext) return;
+    const before = value.slice(0, tagContext.tokenStart);
+    setValue(`${before}#${tag} `);
+    setActiveIndex(0);
+    setSuggestionsDismissed(false);
+    setError(null);
+    inputRef.current?.focus();
+  }
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -379,6 +457,45 @@ function CalendarQuickAdd({
     };
   }, [onClose]);
 
+  function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+
+    if (showSuggestions) {
+      const count = tagSuggestions.length;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setActiveIndex((highlightedIndex + 1) % count);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setActiveIndex((highlightedIndex - 1 + count) % count);
+        return;
+      }
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        setActiveIndex(
+          event.shiftKey
+            ? (highlightedIndex - 1 + count) % count
+            : (highlightedIndex + 1) % count,
+        );
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        const suggestion = tagSuggestions[highlightedIndex];
+        if (suggestion) selectTag(suggestion.name);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setSuggestionsDismissed(true);
+        return;
+      }
+    }
+  }
+
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!parsed.title) {
@@ -401,8 +518,12 @@ function CalendarQuickAdd({
       aria-modal="false"
       aria-label={`Add task on ${formatFullDate(anchor.date)}`}
       data-testid="calendar-quick-add"
-      className="calendar-quick-add fixed z-[90] w-[286px] max-w-[calc(100vw-16px)] rounded-xl border border-line bg-canvas p-3 shadow-pop"
-      style={{ left: anchor.left, top: anchor.top }}
+      className="calendar-quick-add fixed z-[90] w-[286px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl border border-line bg-canvas p-3 shadow-pop"
+      style={{
+        left: anchor.left,
+        top: anchor.top,
+        maxHeight: `calc(100dvh - ${anchor.top + 8}px)`,
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -433,15 +554,74 @@ function CalendarQuickAdd({
           value={value}
           onChange={(event) => {
             setValue(event.target.value);
+            setActiveIndex(0);
+            setSuggestionsDismissed(false);
             if (error) setError(null);
           }}
+          onKeyDown={handleInputKeyDown}
           placeholder="Add a task…"
           aria-label="Task title"
+          aria-autocomplete="list"
+          aria-expanded={showSuggestions}
+          aria-controls={
+            showSuggestions ? 'calendar-quick-add-tag-listbox' : undefined
+          }
+          aria-activedescendant={
+            showSuggestions
+              ? `calendar-quick-add-tag-option-${highlightedIndex}`
+              : undefined
+          }
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={error ? 'calendar-quick-add-error' : undefined}
           autoComplete="off"
           className="text-field px-2.5 py-2 text-[13px]"
         />
+
+        {showSuggestions && (
+          <div
+            ref={listboxRef}
+            id="calendar-quick-add-tag-listbox"
+            role="listbox"
+            aria-label="Tag suggestions"
+            data-testid="calendar-tag-suggestions"
+            className="mt-1.5 max-h-[168px] overflow-y-auto rounded-lg border border-line bg-canvas p-1"
+          >
+            {tagSuggestions.map((tag, index) => {
+              const highlighted = index === highlightedIndex;
+              const colorIndex = tagColorIndex(tag.name, tagColors);
+              return (
+                <button
+                  key={tag.name}
+                  id={`calendar-quick-add-tag-option-${index}`}
+                  type="button"
+                  role="option"
+                  aria-selected={highlighted}
+                  tabIndex={-1}
+                  data-suggestion-index={index}
+                  data-testid="calendar-tag-suggestion"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => selectTag(tag.name)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors',
+                    highlighted ? 'bg-accent-soft' : 'hover:bg-hover',
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={`tag-tone-${colorIndex} inline-flex h-[20px] max-w-full items-center rounded-md px-1.5 text-[11px] leading-none font-medium`}
+                    >
+                      <span className="truncate">#{tag.name}</span>
+                    </span>
+                    <span className="shrink-0 text-[10.5px] text-faint">
+                      {tag.openCount > 0 ? `${tag.openCount} open` : 'on done tasks'}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {error && (
           <p
             id="calendar-quick-add-error"
@@ -495,11 +675,14 @@ export function CalendarView({
   data,
   today,
   onOpenTask,
+  onAddSubtask,
   onToggleTask,
+  onRequestDeleteTask,
   onMoveTask,
   onMoveTaskToDate,
 }: CalendarViewProps) {
   const { updateTask, addTask } = useTasks();
+  const cellContextMenu = useContextMenu();
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(today));
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<CalendarDropTarget>(null);
@@ -836,16 +1019,16 @@ export function CalendarView({
     if (performance.now() < suppressOpenUntilRef.current) return;
     const rect = cell.getBoundingClientRect();
     const popupWidth = Math.min(286, window.innerWidth - 16);
-    const popupHeight = 148;
+    // Leave room for the prompt plus an open tag-suggestion list.
+    const popupMaxHeight = 320;
     let left = rect.left + 6;
     if (left + popupWidth > window.innerWidth - 8) {
       left = window.innerWidth - popupWidth - 8;
     }
     left = Math.max(8, left);
-    const preferredTop = rect.top + 28;
     const top = Math.max(
       8,
-      Math.min(preferredTop, window.innerHeight - popupHeight - 8),
+      Math.min(rect.top + 28, window.innerHeight - popupMaxHeight - 8),
     );
     setQuickAddAnchor({ date, left, top });
   }
@@ -979,6 +1162,33 @@ export function CalendarView({
                             if (event.button !== 0) return;
                             openQuickAddForDate(date, event.currentTarget);
                           }}
+                          onContextMenu={(event) => {
+                            const cell = event.currentTarget;
+                            const items: ContextMenuEntry[] = [
+                              {
+                                id: 'add-task',
+                                label: 'Add task',
+                                icon: <Plus size={15} aria-hidden="true" />,
+                                onSelect: () => openQuickAddForDate(date, cell),
+                              },
+                              { kind: 'separator' },
+                              {
+                                id: 'go-today',
+                                label: 'Go to today',
+                                icon: <CalendarDays size={15} aria-hidden="true" />,
+                                disabled: monthKey === today.slice(0, 7),
+                                onSelect: () => {
+                                  setQuickAddAnchor(null);
+                                  setMonthCursor(startOfMonth(today));
+                                },
+                              },
+                            ];
+                            cellContextMenu.open(event, {
+                              label: `Actions for ${formatFullDate(date)}`,
+                              testId: 'calendar-cell-context-menu',
+                              items,
+                            });
+                          }}
                           onDragOver={(event) => handleCellDragOver(event, date)}
                           onDragLeave={(event) => handleCellDragLeave(event, date)}
                           onDrop={(event) => handleCellDrop(event, date)}
@@ -1032,6 +1242,8 @@ export function CalendarView({
                         >
                           <CalendarTaskBar
                             task={task}
+                            allTasks={data.tasks}
+                            today={today}
                             colorIndex={colorIndex}
                             draggedTaskId={draggedTaskId}
                             activeDrop={activeDrop}
@@ -1041,7 +1253,9 @@ export function CalendarView({
                             showStartHandle={!segment.continuesLeft}
                             showEndHandle={!segment.continuesRight}
                             onOpen={handleOpenTask}
+                            onAddSubtask={onAddSubtask}
                             onToggle={onToggleTask}
+                            onRequestDelete={onRequestDeleteTask}
                             onDragStartBar={handleDragStartBar}
                             onDragEndBar={handleDragEndBar}
                             onDragOverBar={handleDragOverBar}
@@ -1061,11 +1275,14 @@ export function CalendarView({
         </div>
       </div>
 
+      {cellContextMenu.menu}
+
       {quickAddAnchor && (
         <CalendarQuickAdd
           key={quickAddAnchor.date}
           anchor={quickAddAnchor}
           tagColors={data.tagColors}
+          tasks={data.tasks}
           onCreate={handleQuickAddCreate}
           onClose={() => setQuickAddAnchor(null)}
         />

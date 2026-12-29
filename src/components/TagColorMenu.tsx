@@ -116,11 +116,14 @@ export function TagColorMenu({
       aria-label={`Color for #${tag}`}
       data-state="open"
       data-testid="tag-color-menu"
-      className="menu-content fixed z-[90] w-[196px] p-2"
+      className="menu-content context-menu fixed z-[90] w-[196px] p-2"
       style={{ left: position.left, top: position.top }}
       onKeyDown={handleMenuKeyDown}
       onClick={(event) => event.stopPropagation()}
-      onContextMenu={(event) => event.preventDefault()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
     >
       <div className="truncate px-1.5 pt-0.5 pb-2 text-[11px] leading-4 font-semibold tracking-[0.04em] text-faint uppercase">
         #{tag} color

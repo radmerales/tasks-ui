@@ -11,6 +11,7 @@ import { parseTagInput } from '../lib/tags';
 import type { Task } from '../types';
 import { DatePickerContent } from './DatePickerContent';
 import { TagPill } from './TagPill';
+import { useTaskContextMenu } from './TaskContextMenu';
 import { TaskStatusButton } from './TaskStatusButton';
 
 interface TaskDetailProps {
@@ -28,6 +29,69 @@ interface TaskDetailProps {
   /** Cycles a child task's status from the subtask list. */
   onToggleTask: (task: Task, reverse?: boolean) => void;
   onRequestDelete: (task: Task) => void;
+}
+
+interface DetailSubtaskRowProps {
+  child: Task;
+  parentDone: boolean;
+  tasks: Task[];
+  today: string;
+  onOpenTask: (task: Task) => void;
+  onToggleTask: (task: Task, reverse?: boolean) => void;
+  onRequestDelete: (task: Task) => void;
+}
+
+function DetailSubtaskRow({
+  child,
+  parentDone,
+  tasks,
+  today,
+  onOpenTask,
+  onToggleTask,
+  onRequestDelete,
+}: DetailSubtaskRowProps) {
+  const { onContextMenu, menu } = useTaskContextMenu({
+    task: child,
+    allTasks: tasks,
+    today,
+    onOpen: onOpenTask,
+    onToggle: onToggleTask,
+    onRequestDelete,
+    canChangeStatus: !parentDone,
+  });
+
+  return (
+    <li
+      className="group/detail-subtask flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-hover/70"
+      data-testid="detail-subtask-row"
+      data-task-id={child.id}
+      data-status={child.status}
+      onContextMenu={onContextMenu}
+    >
+      {menu}
+      <TaskStatusButton
+        small
+        status={child.status}
+        taskTitle={child.title}
+        onToggle={(reverse) => onToggleTask(child, reverse)}
+        disabled={parentDone}
+        testId="detail-subtask-status"
+      />
+      <button
+        type="button"
+        onClick={() => onOpenTask(child)}
+        className="min-w-0 flex-1 truncate rounded-md px-1.5 py-1 text-left text-[13px] leading-5 text-ink outline-none transition-colors hover:text-accent"
+        aria-label={`Edit subtask "${child.title}"`}
+      >
+        {child.title}
+      </button>
+      <ChevronRight
+        size={14}
+        className="shrink-0 text-faint opacity-70"
+        aria-hidden="true"
+      />
+    </li>
+  );
 }
 
 export function TaskDetail({
@@ -463,39 +527,18 @@ export function TaskDetail({
 
                 {childTasks.length > 0 && (
                   <ul className="mb-2.5 space-y-0.5" aria-label="Subtasks">
-                    {childTasks.map((child) => {
-                      return (
-                        <li
-                          key={child.id}
-                          className="group/detail-subtask flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-hover/70"
-                          data-testid="detail-subtask-row"
-                          data-task-id={child.id}
-                          data-status={child.status}
-                        >
-                          <TaskStatusButton
-                            small
-                            status={child.status}
-                            taskTitle={child.title}
-                            onToggle={(reverse) => onToggleTask(child, reverse)}
-                            disabled={isDone}
-                            testId="detail-subtask-status"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => onOpenTask(child)}
-                            className="min-w-0 flex-1 truncate rounded-md px-1.5 py-1 text-left text-[13px] leading-5 text-ink outline-none transition-colors hover:text-accent"
-                            aria-label={`Edit subtask "${child.title}"`}
-                          >
-                            {child.title}
-                          </button>
-                          <ChevronRight
-                            size={14}
-                            className="shrink-0 text-faint opacity-70"
-                            aria-hidden="true"
-                          />
-                        </li>
-                      );
-                    })}
+                    {childTasks.map((child) => (
+                      <DetailSubtaskRow
+                        key={child.id}
+                        child={child}
+                        parentDone={isDone}
+                        tasks={tasks}
+                        today={today}
+                        onOpenTask={onOpenTask}
+                        onToggleTask={onToggleTask}
+                        onRequestDelete={onRequestDelete}
+                      />
+                    ))}
                   </ul>
                 )}
 

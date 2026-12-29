@@ -2184,9 +2184,27 @@ test.describe('Tasks UI', () => {
 
     const submit = prompt.getByTestId('calendar-quick-add-submit');
     await expect(submit).toBeDisabled();
-    await input.fill('Buy milk #Errands #home');
     const tagPreview = prompt.getByTestId('calendar-quick-add-tags');
+    const suggestions = prompt.getByTestId('calendar-tag-suggestions');
+
+    // Typing a partial tag offers existing workspace tags; clicking selects one.
+    await input.fill('Buy milk #er');
+    await expect(suggestions).toBeVisible();
+    await expect(
+      suggestions.getByRole('option').filter({ hasText: '#errands' }),
+    ).toHaveCount(1);
+    await suggestions.getByRole('option').filter({ hasText: '#errands' }).click();
+    await expect(input).toHaveValue('Buy milk #errands ');
     await expect(tagPreview).toContainText('#errands');
+
+    // Keyboard navigation adds another tag with Enter.
+    await input.pressSequentially('#ho');
+    await expect(suggestions).toBeVisible();
+    await expect(
+      suggestions.getByRole('option').filter({ hasText: '#home' }),
+    ).toHaveCount(1);
+    await input.press('Enter');
+    await expect(input).toHaveValue('Buy milk #errands #home ');
     await expect(tagPreview).toContainText('#home');
     await expect(submit).toBeEnabled();
 

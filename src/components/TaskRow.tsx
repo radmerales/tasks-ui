@@ -22,6 +22,7 @@ import type { Task, TaskDropPosition } from '../types';
 import { DatePickerContent } from './DatePickerContent';
 import { SubtaskIcon } from './SubtaskIcon';
 import { TagPill } from './TagPill';
+import { useTaskContextMenu } from './TaskContextMenu';
 import { TaskStatusButton } from './TaskStatusButton';
 
 export interface TaskDropTarget {
@@ -56,7 +57,9 @@ interface SubtaskItemProps extends DragProps {
   allTasks: Task[];
   today: string;
   onOpen: (task: Task) => void;
+  onAddSubtask: (task: Task) => void;
   onToggle: (task: Task, reverse?: boolean) => void;
+  onRequestDelete: (task: Task) => void;
   onQuickDelete: (task: Task) => void;
 }
 
@@ -126,7 +129,9 @@ function SubtaskItem({
   allTasks,
   today,
   onOpen,
+  onAddSubtask,
   onToggle,
+  onRequestDelete,
   onQuickDelete,
   draggedTaskId,
   dropTarget,
@@ -137,6 +142,15 @@ function SubtaskItem({
   onDropTask,
 }: SubtaskItemProps) {
   const { updateTask } = useTasks();
+  const { onContextMenu, menu } = useTaskContextMenu({
+    task,
+    allTasks,
+    today,
+    onOpen,
+    onAddSubtask,
+    onToggle,
+    onRequestDelete,
+  });
   const children = getOpenSubtasks(allTasks, task.id);
   const hasDescription = task.description.trim().length > 0;
   const isDone = task.status === 'done';
@@ -192,8 +206,10 @@ function SubtaskItem({
       data-task-id={task.id}
       data-status={task.status}
       data-dragging={isDragging ? 'true' : undefined}
+      onContextMenu={onContextMenu}
       className={cn(isDragging && 'opacity-50')}
     >
+      {menu}
       <div
         data-drag-row
         data-testid="subtask-row-main"
@@ -325,7 +341,9 @@ function SubtaskItem({
               allTasks={allTasks}
               today={today}
               onOpen={onOpen}
+              onAddSubtask={onAddSubtask}
               onToggle={onToggle}
+              onRequestDelete={onRequestDelete}
               onQuickDelete={onQuickDelete}
               draggedTaskId={draggedTaskId}
               dropTarget={dropTarget}
@@ -361,6 +379,15 @@ export function TaskRow({
   onDropTask,
 }: TaskRowProps) {
   const { updateTask } = useTasks();
+  const { onContextMenu, menu } = useTaskContextMenu({
+    task,
+    allTasks,
+    today,
+    onOpen,
+    onAddSubtask,
+    onToggle,
+    onRequestDelete,
+  });
   const isDone = task.status === 'done';
   const effectiveEnd = task.endDate ?? task.dueDate;
   const overdue = !isDone && effectiveEnd !== null && effectiveEnd < today;
@@ -419,7 +446,9 @@ export function TaskRow({
       data-status={task.status}
       data-completed={isDone ? 'true' : 'false'}
       data-dragging={isDragging ? 'true' : undefined}
+      onContextMenu={onContextMenu}
     >
+      {menu}
       <div
         data-drag-row
         data-testid="task-row-main"
@@ -631,7 +660,9 @@ export function TaskRow({
               allTasks={allTasks}
               today={today}
               onOpen={onOpen}
+              onAddSubtask={onAddSubtask}
               onToggle={onToggle}
+              onRequestDelete={onRequestDelete}
               onQuickDelete={onQuickDelete}
               draggedTaskId={draggedTaskId}
               dropTarget={dropTarget}
