@@ -4,6 +4,7 @@ import App from './App';
 import './index.css';
 import { TaskProvider } from './lib/store';
 import { ToastProvider } from './lib/toast';
+import { SyncProvider } from './sync/SyncProvider';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
@@ -21,7 +22,9 @@ createRoot(rootElement).render(
   <StrictMode>
     <ToastProvider>
       <TaskProvider>
-        <App />
+        <SyncProvider>
+          <App />
+        </SyncProvider>
       </TaskProvider>
     </ToastProvider>
   </StrictMode>,

@@ -364,6 +364,47 @@ describe('backup export and import', () => {
     });
   });
 
+  it('rejects legacy v1 files that expand past the task limit and oversized timestamps', () => {
+    const subtask = {
+      id: 'sub',
+      title: 'Step',
+      completed: false,
+      completedAt: null,
+      createdAt: NOW.toISOString(),
+    };
+    const legacy = {
+      app: 'tasks-ui',
+      version: 1,
+      exportedAt: NOW.toISOString(),
+      data: {
+        version: 1,
+        lists: [{ id: 'inbox', name: 'Inbox', createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() }],
+        tasks: Array.from({ length: 201 }, (_, index) => ({
+          id: `root-${index}`,
+          title: `Root ${index}`,
+          description: '',
+          tags: [],
+          dueDate: null,
+          status: 'todo',
+          completedAt: null,
+          createdAt: NOW.toISOString(),
+          updatedAt: NOW.toISOString(),
+          order: index,
+          listId: 'inbox',
+          subtasks: Array.from({ length: 50 }, (_, subIndex) => ({
+            ...subtask,
+            id: `sub-${index}-${subIndex}`,
+          })),
+        })),
+      },
+    };
+    expect(parseBackupFile(JSON.stringify(legacy)).ok).toBe(false);
+
+    const longTimestamp = createBackup(createSampleData(TODAY, NOW), NOW);
+    longTimestamp.data.tasks[0]!.createdAt = `${' '.repeat(70)}${NOW.toISOString()}`;
+    expect(parseBackupFile(JSON.stringify(longTimestamp)).ok).toBe(false);
+  });
+
   it('rejects prototype-pollution style extras through strict schemas', () => {
     const backup = createBackup(createSampleData(TODAY, NOW), NOW) as unknown as Record<
       string,

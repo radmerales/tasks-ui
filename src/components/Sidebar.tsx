@@ -30,6 +30,7 @@ import { summarizeTags, type TagSummary } from '../lib/tags';
 import type { AppData, Task, View } from '../types';
 import { Kbd } from './Kbd';
 import { Logo } from './Logo';
+import { SyncControl } from './SyncDialog';
 
 export interface SidebarProps {
   data: AppData;
@@ -359,6 +360,7 @@ export function SidebarContent({
       </nav>
 
       <div className="shrink-0 border-t border-line px-3 py-3">
+        <SyncControl />
         <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger asChild>
             <button
@@ -388,13 +390,13 @@ export function SidebarContent({
               </DropdownMenu.Item>
               <DropdownMenu.Separator className="menu-separator" />
               <DropdownMenu.Label className="px-2.5 py-1.5 text-[11px] leading-4 text-faint">
-                Your tasks stay in this browser. Nothing is uploaded.
+                Local-first. Optional encrypted sync is available above.
               </DropdownMenu.Label>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
         <p className="mt-1.5 px-3 text-[11px] leading-4 text-faint">
-          Local to this browser. Export backups regularly.
+          Local-first. Export backups regularly.
         </p>
       </div>
     </div>

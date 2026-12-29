@@ -34,7 +34,9 @@ export function getBacklogTasks(data: AppData): Task[] {
 
 function sortByOrder(a: Task, b: Task): number {
   if (b.order !== a.order) return b.order - a.order;
-  return b.createdAt.localeCompare(a.createdAt);
+  const created = b.createdAt.localeCompare(a.createdAt);
+  if (created !== 0) return created;
+  return a.id.localeCompare(b.id);
 }
 
 function sortByDueThenOrder(a: Task, b: Task): number {
@@ -149,106 +151,163 @@ function cleanTags(rawTags: string[]): string[] {
   return tags;
 }
 
+const FALLBACK_TIMESTAMP = '1970-01-01T00:00:00.000Z';
+
+function validTimestampOrNull(value: string | null): string | null {
+  return isValidTimestamp(value) ? value : null;
+}
+
 /**
  * Repairs persisted/imported task hierarchies:
  *  - drops duplicate task IDs, breaks parent cycles, removes missing parent links
  *  - promotes chains deeper than MAX_SUBTASK_DEPTH to root tasks
  *  - clears root-only tags on subtasks
- *  - forces every descendant of a done task to done, with valid completion timestamps
+ *  - forces every descendant of a done task to done, with deterministic completion timestamps
+ *
+ * This function is O(n), iterative (no recursion over untrusted chains), and pure: it
+ * never reads the wall clock. The same input always produces the same output.
  */
 export function sanitizeData(data: AppData): AppData {
-  const now = new Date().toISOString();
-
-  const baseTasks = data.tasks
-    .filter((task, index, all) => all.findIndex((t) => t.id === task.id) === index)
-    .slice(0, LIMITS.tasks)
-    .map((task) => ({
-      ...task,
-      title: task.title.trim() || 'Untitled task',
-      description: (task.description ?? '').slice(0, LIMITS.taskDescription),
-      parentId:
-        typeof task.parentId === 'string' && task.parentId.length > 0 ? task.parentId : null,
-      dueDate: task.dueDate === null || isValidDateString(task.dueDate) ? task.dueDate : null,
-      tags: cleanTags(task.tags),
-      completedAt: isValidTimestamp(task.completedAt) ? task.completedAt : null,
-    }));
-
-  const byId = new Map(baseTasks.map((task) => [task.id, task]));
-  const resolved = new Map<string, { parentId: string | null; depth: number }>();
-
-  function resolveNode(
-    id: string,
-    trail: Set<string>,
-  ): { parentId: string | null; depth: number } {
-    const cached = resolved.get(id);
-    if (cached) return cached;
-
-    const task = byId.get(id) as Task;
-    const rawParent = task.parentId;
-    if (!rawParent || rawParent === id || !byId.has(rawParent)) {
-      const root = { parentId: null, depth: 0 };
-      resolved.set(id, root);
-      return root;
-    }
-
-    if (trail.has(rawParent)) {
-      // Break the cycle at this task; the rest of the chain becomes its descendants.
-      const root = { parentId: null, depth: 0 };
-      resolved.set(id, root);
-      return root;
-    }
-
-    trail.add(id);
-    const parentResolution = resolveNode(rawParent, trail);
-    trail.delete(id);
-
-    const resolution =
-      parentResolution.depth + 1 > MAX_SUBTASK_DEPTH
-        ? { parentId: null, depth: 0 }
-        : { parentId: rawParent, depth: parentResolution.depth + 1 };
-    resolved.set(id, resolution);
-    return resolution;
+  const seen = new Set<string>();
+  const uniqueTasks: Task[] = [];
+  for (const task of data.tasks) {
+    if (seen.has(task.id)) continue;
+    seen.add(task.id);
+    uniqueTasks.push(task);
+    if (uniqueTasks.length >= LIMITS.tasks) break;
   }
 
-  for (const task of baseTasks) resolveNode(task.id, new Set());
+  const baseTasks = uniqueTasks.map((task) => ({
+    ...task,
+    title: task.title.trim() || 'Untitled task',
+    description: (task.description ?? '').slice(0, LIMITS.taskDescription),
+    parentId:
+      typeof task.parentId === 'string' && task.parentId.length > 0 ? task.parentId : null,
+    dueDate: task.dueDate === null || isValidDateString(task.dueDate) ? task.dueDate : null,
+    tags: cleanTags(task.tags),
+    completedAt: validTimestampOrNull(task.completedAt),
+  }));
+
+  const byId = new Map(baseTasks.map((task) => [task.id, task]));
+  const effectiveParent = new Map<string, string | null>();
+  for (const task of baseTasks) {
+    const rawParent = task.parentId;
+    effectiveParent.set(
+      task.id,
+      rawParent && rawParent !== task.id && byId.has(rawParent) ? rawParent : null,
+    );
+  }
+
+  // Break cycles deterministically in lexicographic ID order. Each node is visited once;
+  // the smallest ID in each cycle becomes the root.
+  const state = new Map<string, 0 | 1 | 2>();
+  const sortedIds = baseTasks.map((task) => task.id).sort((a, b) => a.localeCompare(b));
+  for (const startId of sortedIds) {
+    if (state.get(startId) === 2) continue;
+    const path: string[] = [];
+    const position = new Map<string, number>();
+    let current: string | null = startId;
+
+    while (current !== null && state.get(current) !== 2) {
+      const currentState = state.get(current) ?? 0;
+      if (currentState === 1) {
+        const cycleStart = position.get(current);
+        if (cycleStart !== undefined) {
+          const cycle = path.slice(cycleStart);
+          let rootId = cycle[0] as string;
+          for (const id of cycle) {
+            if (id.localeCompare(rootId) < 0) rootId = id;
+          }
+          effectiveParent.set(rootId, null);
+        }
+        break;
+      }
+      state.set(current, 1);
+      position.set(current, path.length);
+      path.push(current);
+      current = effectiveParent.get(current) ?? null;
+    }
+
+    for (const id of path) state.set(id, 2);
+  }
+
+  // Resolve depth/effective parents iteratively, promoting nodes beyond the max depth.
+  const depths = new Map<string, number>();
+  const resolvedParent = new Map<string, string | null>();
+  for (const startId of sortedIds) {
+    if (depths.has(startId)) continue;
+    const path: string[] = [];
+    let current: string | null = startId;
+
+    while (current !== null && !depths.has(current)) {
+      path.push(current);
+      current = effectiveParent.get(current) ?? null;
+    }
+
+    for (let index = path.length - 1; index >= 0; index -= 1) {
+      const id = path[index] as string;
+      const parentId = effectiveParent.get(id) ?? null;
+      const parentDepth = parentId === null ? -1 : (depths.get(parentId) ?? -1);
+      if (parentId === null || parentDepth < 0) {
+        depths.set(id, 0);
+        resolvedParent.set(id, null);
+      } else if (parentDepth + 1 > MAX_SUBTASK_DEPTH) {
+        depths.set(id, 0);
+        resolvedParent.set(id, null);
+      } else {
+        depths.set(id, parentDepth + 1);
+        resolvedParent.set(id, parentId);
+      }
+    }
+  }
 
   const normalized = new Map<string, Task>();
-
   for (const task of baseTasks) {
-    const resolution = resolved.get(task.id) ?? { parentId: null, depth: 0 };
-    const isSubtask = resolution.parentId !== null;
+    const parentId = resolvedParent.get(task.id) ?? null;
     let status = task.status;
     let completedAt = task.completedAt;
 
     if (status === 'done') {
-      completedAt = completedAt ?? now;
+      completedAt =
+        completedAt ??
+        validTimestampOrNull(task.updatedAt) ??
+        validTimestampOrNull(task.createdAt) ??
+        FALLBACK_TIMESTAMP;
     } else {
       completedAt = null;
     }
 
     normalized.set(task.id, {
       ...task,
-      parentId: resolution.parentId,
+      parentId,
       status,
       completedAt,
-      tags: isSubtask ? [] : task.tags,
+      tags: parentId === null ? task.tags : [],
     });
   }
 
-  // Process parents before children so a done parent cascades completion through all levels.
-  const byDepth = [...baseTasks].sort(
-    (a, b) => (resolved.get(a.id)?.depth ?? 0) - (resolved.get(b.id)?.depth ?? 0),
-  );
-  for (const baseTask of byDepth) {
-    const task = normalized.get(baseTask.id) as Task;
-    if (!task.parentId) continue;
-    const parent = normalized.get(task.parentId);
-    if (parent?.status === 'done' && task.status !== 'done') {
-      normalized.set(task.id, {
-        ...task,
-        status: 'done',
-        completedAt: task.completedAt ?? parent.completedAt ?? now,
-      });
+  // Parents always have a smaller depth than their children, so buckets cascade in order.
+  const buckets: Task[][] = Array.from({ length: MAX_SUBTASK_DEPTH + 1 }, () => []);
+  for (const task of baseTasks) {
+    const depth = depths.get(task.id) ?? 0;
+    buckets[depth]?.push(task);
+  }
+  for (let depth = 1; depth <= MAX_SUBTASK_DEPTH; depth += 1) {
+    for (const baseTask of buckets[depth] ?? []) {
+      const task = normalized.get(baseTask.id);
+      if (!task?.parentId) continue;
+      const parent = normalized.get(task.parentId);
+      if (parent?.status === 'done' && task.status !== 'done') {
+        normalized.set(task.id, {
+          ...task,
+          status: 'done',
+          completedAt:
+            parent.completedAt ??
+            validTimestampOrNull(parent.updatedAt) ??
+            validTimestampOrNull(parent.createdAt) ??
+            FALLBACK_TIMESTAMP,
+        });
+      }
     }
   }
 

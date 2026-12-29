@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LIMITS } from './constants';
 import { addDays } from './dates';
 import { createSampleData } from './sample-data';
 import {
@@ -227,5 +228,49 @@ describe('sanitization', () => {
     // Depth 6 is promoted to a new root instead of silently disappearing.
     expect(byId.get('level-6')?.parentId).toBeNull();
     expect(byId.get('level-7')?.parentId).toBe('level-6');
+  });
+
+  it('handles a 10,000-deep parent chain iteratively without stack overflow', () => {
+    const tasks: Task[] = Array.from({ length: LIMITS.tasks }, (_, index) =>
+      makeTask({
+        id: `chain-${String(index).padStart(5, '0')}`,
+        // Reverse order plus a long chain exercises cycle/depth traversal without recursion.
+        parentId: index === 0 ? null : `chain-${String(index - 1).padStart(5, '0')}`,
+        order: index,
+      }),
+    ).reverse();
+
+    const cleaned = sanitizeData({ version: DATA_VERSION, tasks });
+    expect(cleaned.tasks).toHaveLength(LIMITS.tasks);
+    const byId = new Map(cleaned.tasks.map((task) => [task.id, task]));
+    expect(byId.get('chain-00000')?.parentId).toBeNull();
+    expect(byId.get('chain-00006')?.parentId).toBeNull();
+    expect(byId.get('chain-00007')?.parentId).toBe('chain-00006');
+  });
+
+  it('is deterministic and never injects the current wall clock', () => {
+    const input: AppData = {
+      version: DATA_VERSION,
+      tasks: [
+        makeTask({ id: 'done-root', status: 'done', completedAt: null }),
+        makeTask({ id: 'cycle-b', parentId: 'cycle-a' }),
+        makeTask({ id: 'cycle-a', parentId: 'cycle-b' }),
+      ],
+    };
+
+    const first = sanitizeData(input);
+    const second = sanitizeData({ ...input, tasks: [...input.tasks].reverse() });
+    const normalized = (tasks: Task[]) =>
+      [...tasks].sort((a, b) => a.id.localeCompare(b.id)).map(({ id, parentId, completedAt }) => ({
+        id,
+        parentId,
+        completedAt,
+      }));
+    expect(normalized(second.tasks)).toEqual(normalized(first.tasks));
+    const done = first.tasks.find((task) => task.id === 'done-root');
+    expect(done?.completedAt).toBe(done?.updatedAt);
+    const byId = new Map(first.tasks.map((task) => [task.id, task]));
+    expect(byId.get('cycle-a')?.parentId).toBeNull();
+    expect(byId.get('cycle-b')?.parentId).toBe('cycle-a');
   });
 });

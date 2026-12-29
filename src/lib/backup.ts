@@ -15,6 +15,7 @@ const idSchema = z
 const timestampSchema = z
   .string()
   .min(1)
+  .max(64)
   .refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid timestamp');
 
 const tagSchema = z
@@ -112,7 +113,14 @@ const rawAppDataV1Schema = z
     tasks: z.array(rawV1TaskSchema).max(LIMITS.tasks),
     lists: z.array(listSchema).min(1).max(200),
   })
-  .strict();
+  .strict()
+  .superRefine((raw, ctx) => {
+    // Reject legacy files that would explode into too many tasks before flattening.
+    const total = raw.tasks.reduce((count, task) => count + 1 + task.subtasks.length, 0);
+    if (total > LIMITS.tasks) {
+      ctx.addIssue({ code: 'custom', message: 'Too many tasks after subtask expansion' });
+    }
+  });
 
 const rawAppDataV2Schema = z
   .object({
