@@ -16,7 +16,6 @@ function formatSyncTime(value: number | null): string {
 export function SyncControl() {
   const sync = useSync();
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passphrase, setPassphrase] = useState('');
@@ -61,14 +60,8 @@ export function SyncControl() {
     setLocalError(null);
     setInfo(null);
     try {
-      if (mode === 'signup') {
-        const message = await sync.signUp(email, password);
-        if (message) setInfo(message);
-        else setPassword('');
-      } else {
-        await sync.signIn(email, password);
-        setPassword('');
-      }
+      await sync.signIn(email, password);
+      setPassword('');
     } catch (caught) {
       setLocalError(caught instanceof Error ? caught.message : 'Authentication failed.');
     }
@@ -169,28 +162,6 @@ export function SyncControl() {
               </p>
             ) : !sync.userId ? (
               <form className="mt-5 space-y-3" onSubmit={handleAuth}>
-                <div className="flex rounded-lg bg-sidebar p-1 text-[13px] font-medium">
-                  <button
-                    type="button"
-                    className={cn(
-                      'flex-1 rounded-md px-2 py-1.5 transition-colors',
-                      mode === 'signin' ? 'bg-canvas text-ink shadow-sm' : 'text-muted hover:text-ink',
-                    )}
-                    onClick={() => setMode('signin')}
-                  >
-                    Sign in
-                  </button>
-                  <button
-                    type="button"
-                    className={cn(
-                      'flex-1 rounded-md px-2 py-1.5 transition-colors',
-                      mode === 'signup' ? 'bg-canvas text-ink shadow-sm' : 'text-muted hover:text-ink',
-                    )}
-                    onClick={() => setMode('signup')}
-                  >
-                    Create account
-                  </button>
-                </div>
                 <label className="block text-[13px] font-medium text-ink">
                   Email
                   <input
@@ -208,21 +179,20 @@ export function SyncControl() {
                   <input
                     type="password"
                     required
-                    minLength={mode === 'signup' ? 12 : undefined}
-                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    autoComplete="current-password"
                     className={cn(fieldClass(), 'mt-1')}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    placeholder={mode === 'signup' ? 'At least 12 characters' : 'Your password'}
+                    placeholder="Your password"
                   />
                 </label>
                 <p className="text-xs leading-5 text-faint">
-                  Uses Supabase email/password auth. No Google account or token is required.
+                  Only the authorized owner account can sign in with email/password. Account creation is disabled.
                 </p>
                 {error && <p className="text-[13px] text-danger">{error}</p>}
                 {info && <p className="text-[13px] text-accent">{info}</p>}
                 <button type="submit" className="btn btn-primary w-full" disabled={sync.busy}>
-                  {mode === 'signup' ? 'Create account' : 'Sign in'}
+                  Sign in
                 </button>
               </form>
             ) : (

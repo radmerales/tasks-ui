@@ -109,6 +109,8 @@ function statusMessage(response: RpcResponse): string {
   switch (response.status) {
     case 'unauthenticated':
       return 'Your session expired. Sign in again.';
+    case 'not_allowed':
+      return 'This account is not allowed to sync. Only the owner account can sign in.';
     case 'rate_limited':
       return 'Sync is busy. Wait a moment and try again.';
     case 'maintenance':
