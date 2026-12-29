@@ -12,7 +12,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import type { DragEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { cn } from '../lib/cn';
 import { formatDateRangeLabel } from '../lib/dates';
 import { canMoveTask, getOpenSubtasks } from '../lib/hierarchy';
@@ -64,6 +64,34 @@ interface SubtaskItemProps extends DragProps {
 }
 
 const MAX_VISIBLE_TAGS = 3;
+const MOBILE_QUERY = '(max-width: 767px)';
+const ROW_GAP = 8;
+const TAG_GAP = 4;
+
+let measureCanvas: HTMLCanvasElement | null = null;
+
+function measureTitleWidth(element: HTMLElement, text: string): number {
+  const style = getComputedStyle(element);
+  if (!measureCanvas) measureCanvas = document.createElement('canvas');
+  const context = measureCanvas.getContext('2d');
+  if (!context) return element.scrollWidth;
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const letterSpacing = Number.parseFloat(style.letterSpacing);
+  const spacing = Number.isFinite(letterSpacing) ? letterSpacing * text.length : 0;
+  return context.measureText(text).width + spacing;
+}
+
+function measureTagsWidth(container: HTMLElement): number {
+  const children = Array.from(container.children).filter(
+    (child): child is HTMLElement => child instanceof HTMLElement,
+  );
+  if (children.length === 0) return 0;
+  const widths = children.map((child) => {
+    const rect = child.getBoundingClientRect();
+    return Math.max(rect.width, child.scrollWidth);
+  });
+  return widths.reduce((sum, width) => sum + width, 0) + TAG_GAP * (widths.length - 1);
+}
 
 function dropPositionFromEvent(event: DragEvent<HTMLElement>): TaskDropPosition {
   const rect = event.currentTarget.getBoundingClientRect();
@@ -167,7 +195,6 @@ function SubtaskItem({
     task.dueDate !== null ? formatDateRangeLabel(task.dueDate, task.endDate, today) : '';
   const activeDrop = dropTarget?.taskId === task.id ? dropTarget.position : null;
   const isDragging = draggedTaskId === task.id;
-
   function handleDragOver(event: DragEvent<HTMLDivElement>) {
     if (!draggedTaskId) return;
     const position = dropPositionFromEvent(event);
@@ -403,12 +430,64 @@ export function TaskRow({
   const dueLabel =
     task.dueDate !== null ? formatDateRangeLabel(task.dueDate, task.endDate, today) : '';
 
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [overflowLayout, setOverflowLayout] = useState(false);
   const visibleTags = task.tags.slice(0, MAX_VISIBLE_TAGS);
   const hiddenTagCount = task.tags.length - visibleTags.length;
   const openSubtasks = isDone ? [] : getOpenSubtasks(allTasks, task.id);
   const hasDescription = task.description.trim().length > 0;
   const activeDrop = dropTarget?.taskId === task.id ? dropTarget.position : null;
   const isDragging = draggedTaskId === task.id;
+
+  const tagsKey = `${task.tags.join('\u0000')}:${hiddenTagCount}`;
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const media = window.matchMedia(MOBILE_QUERY);
+
+    const measure = () => {
+      if (!media.matches) {
+        setOverflowLayout((previous) => (previous ? false : previous));
+        return;
+      }
+
+      const title = content.querySelector<HTMLElement>('[data-testid="task-title"]');
+      if (!title) return;
+      const items: number[] = [];
+      const push = (width: number) => {
+        if (width > 0.5) items.push(width);
+      };
+
+      const due = content.querySelector<HTMLElement>('[data-testid="task-due-date"]');
+      if (due) push(due.getBoundingClientRect().width);
+      const icon = content.querySelector<HTMLElement>('[data-testid="subtask-icon"]');
+      if (icon) push(icon.getBoundingClientRect().width);
+      push(measureTitleWidth(title, task.title));
+      const tags = content.querySelector<HTMLElement>('[data-testid="task-tags"]');
+      if (tags) push(measureTagsWidth(tags));
+      const description = content.querySelector<HTMLElement>(
+        '[data-testid="task-description-indicator"]',
+      );
+      if (description) push(description.getBoundingClientRect().width);
+
+      const needed =
+        items.reduce((sum, width) => sum + width, 0) + ROW_GAP * Math.max(0, items.length - 1);
+      const overflow = needed > content.clientWidth + 0.5;
+      setOverflowLayout((previous) => (previous === overflow ? previous : overflow));
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    media.addEventListener('change', measure);
+    void document.fonts?.ready.then(measure).catch(() => {});
+
+    return () => {
+      observer.disconnect();
+      media.removeEventListener('change', measure);
+    };
+  }, [task.title, task.dueDate, task.description, task.parentId, tagsKey]);
 
   function handleDragOver(event: DragEvent<HTMLDivElement>) {
     if (!draggedTaskId) return;
@@ -494,99 +573,141 @@ export function TaskRow({
         />
 
         <div
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 md:items-center"
+          ref={contentRef}
+          className={cn(
+            'flex min-w-0 flex-1 cursor-pointer',
+            overflowLayout ? 'flex-col gap-y-1' : 'items-start gap-2 md:items-center',
+          )}
+          data-overflow={overflowLayout ? 'true' : undefined}
           onClick={() => onOpen(task)}
           data-testid="task-content"
         >
-          {task.dueDate !== null && (
-            <Popover.Root>
-              <Popover.Trigger asChild>
-                <button
-                  type="button"
-                  onClick={(event) => event.stopPropagation()}
-                  className={cn(
-                    'mt-[3px] inline-flex shrink-0 items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-xs leading-4 font-medium transition-colors hover:text-ink md:mt-0',
-                    isDone
-                      ? 'text-faint'
-                      : overdue
-                        ? 'text-danger'
-                        : dueToday
-                          ? 'text-today'
-                          : upcoming
-                            ? 'text-upcoming'
-                            : 'text-muted',
-                  )}
-                  aria-label={`Due ${dueLabel}. Change due date`}
-                  data-testid="task-due-date"
-                >
-                  <CalendarDays size={12} aria-hidden="true" />
-                  {dueLabel}
-                </button>
-              </Popover.Trigger>
-              <DatePickerContent
-                value={task.dueDate}
-                today={today}
-                onChange={(dueDate) => updateTask(task.id, { dueDate })}
-              />
-            </Popover.Root>
-          )}
-
-          <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1 md:contents">
-            {task.parentId !== null && <SubtaskIcon />}
-
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpen(task);
-              }}
-              className={cn(
-                'min-w-0 flex-initial text-left text-[14px] leading-[22px] font-normal break-words whitespace-normal outline-none md:flex-initial md:basis-auto md:truncate',
-                isDone ? 'text-faint line-through' : 'text-ink',
-              )}
-              data-testid="task-title"
-            >
-              {task.title}
-            </button>
-
-            {visibleTags.length > 0 && (
-              <span
-                className="flex max-w-full min-w-0 flex-wrap items-center gap-1 md:max-w-[50%] md:flex-nowrap md:shrink md:overflow-hidden"
-                data-testid="task-tags"
-              >
-                {visibleTags.map((tag) => (
-                  <TagPill
-                    key={tag}
-                    tag={tag}
-                    className="min-w-0"
-                    onClick={isDone ? undefined : () => onTagClick(tag)}
+          {(() => {
+            const dateControl =
+              task.dueDate !== null ? (
+                <Popover.Root>
+                  <Popover.Trigger asChild>
+                    <button
+                      type="button"
+                      onClick={(event) => event.stopPropagation()}
+                      className={cn(
+                        'inline-flex shrink-0 items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-xs leading-4 font-medium transition-colors hover:text-ink',
+                        !overflowLayout && 'mt-[3px] md:mt-0',
+                        isDone
+                          ? 'text-faint'
+                          : overdue
+                            ? 'text-danger'
+                            : dueToday
+                              ? 'text-today'
+                              : upcoming
+                                ? 'text-upcoming'
+                                : 'text-muted',
+                      )}
+                      aria-label={`Due ${dueLabel}. Change due date`}
+                      data-testid="task-due-date"
+                    >
+                      <CalendarDays size={12} aria-hidden="true" />
+                      {dueLabel}
+                    </button>
+                  </Popover.Trigger>
+                  <DatePickerContent
+                    value={task.dueDate}
+                    today={today}
+                    onChange={(dueDate) => updateTask(task.id, { dueDate })}
                   />
-                ))}
-                {hiddenTagCount > 0 && (
-                  <span
-                    className="shrink-0 text-[11px] font-medium text-faint"
-                    title={task.tags
-                      .slice(MAX_VISIBLE_TAGS)
-                      .map((tag) => `#${tag}`)
-                      .join(' ')}
-                  >
-                    +{hiddenTagCount}
-                  </span>
-                )}
-              </span>
-            )}
+                </Popover.Root>
+              ) : null;
 
-            {hasDescription && (
+            const subtaskIcon = task.parentId !== null ? <SubtaskIcon /> : null;
+
+            const titleControl = (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpen(task);
+                }}
+                className={cn(
+                  'min-w-0 flex-initial text-left text-[14px] leading-[22px] font-normal break-words whitespace-normal outline-none md:flex-initial md:basis-auto md:truncate',
+                  isDone ? 'text-faint line-through' : 'text-ink',
+                )}
+                data-testid="task-title"
+              >
+                {task.title}
+              </button>
+            );
+
+            const tagsControl =
+              visibleTags.length > 0 ? (
+                <span
+                  className="flex max-w-full min-w-0 flex-wrap items-center gap-1 md:max-w-[50%] md:flex-nowrap md:shrink md:overflow-hidden"
+                  data-testid="task-tags"
+                >
+                  {visibleTags.map((tag) => (
+                    <TagPill
+                      key={tag}
+                      tag={tag}
+                      className="min-w-0"
+                      onClick={isDone ? undefined : () => onTagClick(tag)}
+                    />
+                  ))}
+                  {hiddenTagCount > 0 && (
+                    <span
+                      className="shrink-0 text-[11px] font-medium text-faint"
+                      title={task.tags
+                        .slice(MAX_VISIBLE_TAGS)
+                        .map((tag) => `#${tag}`)
+                        .join(' ')}
+                    >
+                      +{hiddenTagCount}
+                    </span>
+                  )}
+                </span>
+              ) : null;
+
+            const descriptionControl = hasDescription ? (
               <span
-                className="mt-[5px] inline-flex shrink-0 items-center text-faint md:mt-0"
+                className={cn(
+                  'inline-flex shrink-0 items-center text-faint',
+                  !overflowLayout && 'mt-[5px] md:mt-0',
+                )}
                 title="Has a description"
                 data-testid="task-description-indicator"
               >
                 <AlignLeft size={12} aria-hidden="true" />
                 <span className="sr-only">Has a description</span>
               </span>
-            )}
-          </div>
+            ) : null;
+
+            if (overflowLayout) {
+              const meta = dateControl || subtaskIcon || tagsControl || descriptionControl;
+              return (
+                <>
+                  {meta && (
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      {dateControl}
+                      {subtaskIcon}
+                      {tagsControl}
+                      {descriptionControl}
+                    </div>
+                  )}
+                  {titleControl}
+                </>
+              );
+            }
+
+            return (
+              <>
+                {dateControl}
+                <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1 md:contents">
+                  {subtaskIcon}
+                  {titleControl}
+                  {tagsControl}
+                  {descriptionControl}
+                </div>
+              </>
+            );
+          })()}
         </div>
 
         <div className="-mr-1 flex shrink-0 items-center gap-0.5">
