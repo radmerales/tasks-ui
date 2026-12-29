@@ -1,5 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
+  BarChart3,
   Calendar,
   CalendarDays,
   CalendarRange,
@@ -15,6 +16,7 @@ import {
   Plus,
   Settings2,
   Tag as TagIcon,
+  Timer,
   Upload,
   X,
 } from 'lucide-react';
@@ -43,6 +45,7 @@ export interface SidebarProps {
   onNavigate: (view: View) => void;
   onOpenQuickAdd: () => void;
   onOpenCommands: () => void;
+  onOpenFocus: () => void;
   onExportBackup: () => void;
   onRequestImport: () => void;
   onOpenShortcuts: () => void;
@@ -145,6 +148,7 @@ export function SidebarContent({
   onNavigate,
   onOpenQuickAdd,
   onOpenCommands,
+  onOpenFocus,
   onExportBackup,
   onRequestImport,
   onOpenShortcuts,
@@ -315,6 +319,18 @@ export function SidebarContent({
           <span className="flex-1">Commands</span>
           <Kbd>/</Kbd>
         </button>
+        <button
+          type="button"
+          onClick={onOpenFocus}
+          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+          data-testid="sidebar-focus"
+        >
+          <span aria-hidden="true" className="flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+            <Timer size={16} />
+          </span>
+          <span className="flex-1">Focus</span>
+          <Kbd>F</Kbd>
+        </button>
       </div>
 
       <div className="mx-3 my-3.5 h-px shrink-0 bg-line" />
@@ -377,6 +393,15 @@ export function SidebarContent({
               count={completedCount}
               onClick={() => go({ kind: 'completed' })}
               testId="nav-completed"
+            />
+          </li>
+          <li>
+            <NavRow
+              active={isViewActive(view, { kind: 'insights' })}
+              icon={<BarChart3 size={17} />}
+              label="Insights"
+              onClick={() => go({ kind: 'insights' })}
+              testId="nav-insights"
             />
           </li>
         </ul>

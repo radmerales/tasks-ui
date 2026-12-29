@@ -969,3 +969,104 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+@layer components {
+  .insight-plot {
+    position: relative;
+    height: 246px;
+    min-width: 0;
+  }
+
+  .insight-gridlines {
+    position: absolute;
+    inset: 0 0 22px 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+
+  .insight-gridlines span {
+    display: block;
+    height: 1px;
+    background: #f3f0ec;
+  }
+
+  .insight-gridlines span:last-child {
+    background: #e6e2dd;
+  }
+
+  .insight-cols {
+    position: relative;
+    display: flex;
+    height: 100%;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .insight-col {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 0;
+    flex-direction: column;
+  }
+
+  .insight-bar-box {
+    display: flex;
+    height: 224px;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .insight-stack {
+    display: flex;
+    width: 100%;
+    max-width: 48px;
+    flex-direction: column-reverse;
+    gap: 0;
+    overflow: hidden;
+    border-radius: 0;
+  }
+
+  .insight-seg {
+    min-height: 2px;
+    cursor: pointer;
+    border: 1px solid var(--seg-color);
+    border-radius: 0;
+    margin-top: -1px;
+    background: var(--seg-color);
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .insight-seg:last-child {
+    margin-top: 0;
+  }
+
+  .insight-plot.has-active .insight-seg {
+    border-color: var(--seg-faded);
+    background: var(--seg-faded);
+  }
+
+  .insight-plot.has-active .insight-seg.active {
+    border-color: var(--seg-color);
+    background: var(--seg-color);
+  }
+
+  .insight-empty {
+    width: 100%;
+    max-width: 48px;
+    height: 2px;
+    border-radius: 0;
+    background: #e9e5e0;
+  }
+
+  .insight-xlabel {
+    height: 22px;
+    line-height: 22px;
+    text-align: center;
+    font-size: 9.5px;
+    white-space: nowrap;
+    color: var(--color-faint);
+    font-variant-numeric: tabular-nums;
+  }
+}

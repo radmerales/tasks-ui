@@ -10,6 +10,7 @@ interface ShortcutsDialogProps {
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['t'], label: 'Open quick add' },
   { keys: ['/'], label: 'Open the command panel' },
+  { keys: ['f'], label: 'Open the focus timer' },
   {
     keys: ['Ctrl/⌘', 'Enter'],
     label: 'In quick add: add the task and start adding subtasks inline',

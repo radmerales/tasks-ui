@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  BarChart3,
   Calendar,
   CalendarDays,
   CalendarRange,
@@ -10,6 +11,7 @@ import {
   ListChecks,
   Plus,
   Tag as TagIcon,
+  Timer,
   TriangleAlert,
   Upload,
   X,
@@ -25,6 +27,8 @@ import {
 import { flushSync } from 'react-dom';
 import { CommandPanel, type CommandItem } from './components/CommandPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { FocusDialog } from './components/FocusDialog';
+import { InsightsView } from './components/InsightsView';
 import { Logo } from './components/Logo';
 import { MobileHeader } from './components/MobileHeader';
 import { QuickAdd } from './components/QuickAdd';
@@ -94,6 +98,7 @@ export default function App() {
   const [detailFocus, setDetailFocus] = useState<'title' | 'subtask'>('title');
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [carouselActive, setCarouselActive] = useState(false);
   const [deleteTaskTarget, setDeleteTaskTarget] = useState<Task | null>(null);
@@ -128,7 +133,7 @@ export default function App() {
   }, []);
 
   const openQuickAdd = useCallback(() => {
-    if (view.kind === 'completed') {
+    if (view.kind === 'completed' || view.kind === 'insights') {
       navigate({ kind: 'inbox' });
     }
     setQuickAddOpen(true);
@@ -145,6 +150,7 @@ export default function App() {
   const modalOpen =
     commandOpen ||
     shortcutsOpen ||
+    focusOpen ||
     mobileNavOpen ||
     detailOpen ||
     deleteDialogOpen ||
@@ -182,6 +188,9 @@ export default function App() {
       if (event.key.toLowerCase() === 't' && !event.shiftKey) {
         event.preventDefault();
         openQuickAdd();
+      } else if (event.key.toLowerCase() === 'f' && !event.shiftKey) {
+        event.preventDefault();
+        setFocusOpen(true);
       } else if (event.key === '/') {
         event.preventDefault();
         setCommandOpen(true);
@@ -495,6 +504,24 @@ export default function App() {
         icon: <CircleCheck size={17} />,
         onSelect: () => navigate({ kind: 'completed' }),
       },
+      {
+        id: 'go-insights',
+        group: 'Go to',
+        label: 'Insights',
+        description: 'Focus time by task and tag',
+        keywords: 'open navigate stats charts focus time',
+        icon: <BarChart3 size={17} />,
+        onSelect: () => navigate({ kind: 'insights' }),
+      },
+      {
+        id: 'start-focus',
+        group: 'Focus',
+        label: 'Start a focus session',
+        description: 'Open the focus timer (F)',
+        keywords: 'focus pomodoro timer work break f',
+        icon: <Timer size={17} />,
+        onSelect: () => setFocusOpen(true),
+      },
     ];
 
     for (const tag of summarizeTags(data.tasks)) {
@@ -559,6 +586,7 @@ export default function App() {
       onNavigate={navigate}
       onOpenQuickAdd={sidebarAction(openQuickAdd)}
       onOpenCommands={sidebarAction(() => setCommandOpen(true))}
+      onOpenFocus={sidebarAction(() => setFocusOpen(true))}
       onExportBackup={sidebarAction(handleExportBackup)}
       onRequestImport={sidebarAction(requestImport)}
       onOpenShortcuts={sidebarAction(() => setShortcutsOpen(true))}
@@ -574,6 +602,10 @@ export default function App() {
           : 'mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10'
       }
     >
+      {panelView.kind === 'insights' ? (
+        <InsightsView data={data} today={today} onStartFocus={() => setFocusOpen(true)} />
+      ) : (
+        <>
       <ViewHeader
         data={data}
         view={panelView}
@@ -610,6 +642,8 @@ export default function App() {
         onMoveTask={handleMoveTask}
         onMoveTaskToDate={handleMoveTaskToDate}
       />
+        </>
+      )}
     </div>
   );
 
@@ -748,6 +782,8 @@ export default function App() {
       )}
 
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      <FocusDialog open={focusOpen} onClose={() => setFocusOpen(false)} />
 
       {deleteTaskTarget && (
         <ConfirmDialog

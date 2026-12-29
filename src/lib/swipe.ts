@@ -17,6 +17,7 @@ const PRIMARY_VIEWS: readonly View[] = [
   { kind: 'upcoming' },
   { kind: 'calendar' },
   { kind: 'completed' },
+  { kind: 'insights' },
 ];
 
 const QUICK_HORIZONTAL_THRESHOLD = 36;

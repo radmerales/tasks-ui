@@ -2424,11 +2424,11 @@ test.describe('Tasks UI', () => {
       await swipeOnPage(page, 110, 0);
       await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
       await swipeOnPage(page, 110, 0, async () => {
-        await expect(prevSlide).toContainText('Completed');
+        await expect(prevSlide).toContainText('Insights');
       });
-      await expect(page.getByRole('heading', { level: 1, name: 'Completed' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Insights' })).toBeVisible();
 
-      // Dragging left wraps forward from Completed to Inbox.
+      // Dragging left wraps forward from Insights to Inbox.
       await swipeOnPage(page, -110, 0);
       await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
     });

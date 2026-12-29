@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Calendar,
   CalendarDays,
   CalendarRange,
@@ -101,6 +102,12 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
         title: 'Completed',
         subtitle: tasks.length === 0 ? 'No history yet' : `${tasks.length} completed`,
         icon: <CircleCheck size={17} aria-hidden="true" />,
+      };
+    case 'insights':
+      return {
+        title: 'Insights',
+        subtitle: 'Focus time by task and tag',
+        icon: <BarChart3 size={17} aria-hidden="true" />,
       };
     case 'tag':
       return {
@@ -499,6 +506,7 @@ export function TaskViewContent({
     case 'inbox':
     case 'all':
     case 'tag':
+    case 'insights':
       return <TaskRows {...rowProps} tasks={tasks} />;
 
     case 'completed':

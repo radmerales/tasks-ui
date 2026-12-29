@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { TaskProvider } from './lib/store';
+import { FocusProvider } from './lib/focus-store';
 import { ToastProvider } from './lib/toast';
 import { SyncProvider } from './sync/SyncProvider';
 
@@ -22,9 +23,11 @@ createRoot(rootElement).render(
   <StrictMode>
     <ToastProvider>
       <TaskProvider>
-        <SyncProvider>
-          <App />
-        </SyncProvider>
+        <FocusProvider>
+          <SyncProvider>
+            <App />
+          </SyncProvider>
+        </FocusProvider>
       </TaskProvider>
     </ToastProvider>
   </StrictMode>,

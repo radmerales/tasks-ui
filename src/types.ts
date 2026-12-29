@@ -40,6 +40,7 @@ export type View =
   | { kind: 'upcoming' }
   | { kind: 'calendar' }
   | { kind: 'completed' }
+  | { kind: 'insights' }
   | { kind: 'tag'; tag: string };
 
 export interface TaskDraft {

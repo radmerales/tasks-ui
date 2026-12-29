@@ -89,6 +89,8 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
         .sort((a, b) =>
           (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt),
         );
+    case 'insights':
+      return [];
     case 'tag':
       return roots
         .filter((task) => isTaskOpen(task) && tagMatches(task.tags, view.tag))
@@ -134,6 +136,8 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
       return task.dueDate !== null;
     case 'completed':
       return isTaskDone(task);
+    case 'insights':
+      return false;
     case 'tag':
       return isTaskOpen(task) && tagMatches(task.tags, view.tag);
   }

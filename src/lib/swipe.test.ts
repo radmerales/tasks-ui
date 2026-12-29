@@ -62,6 +62,7 @@ describe('cyclePrimaryView', () => {
       { kind: 'upcoming' },
       { kind: 'calendar' },
       { kind: 'completed' },
+      { kind: 'insights' },
       { kind: 'inbox' },
     ];
 
@@ -72,12 +73,12 @@ describe('cyclePrimaryView', () => {
     }
 
     view = { kind: 'inbox' };
-    expect(cyclePrimaryView(view, 'prev')).toEqual({ kind: 'completed' });
+    expect(cyclePrimaryView(view, 'prev')).toEqual({ kind: 'insights' });
     expect(cyclePrimaryView({ kind: 'upcoming' }, 'prev')).toEqual({ kind: 'today' });
   });
 
   it('starts and ends at the primary tabs from a tag view', () => {
     expect(cyclePrimaryView({ kind: 'tag', tag: 'work' }, 'next')).toEqual({ kind: 'inbox' });
-    expect(cyclePrimaryView({ kind: 'tag', tag: 'work' }, 'prev')).toEqual({ kind: 'completed' });
+    expect(cyclePrimaryView({ kind: 'tag', tag: 'work' }, 'prev')).toEqual({ kind: 'insights' });
   });
 });

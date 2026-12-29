@@ -14,6 +14,8 @@ export function viewToHash(view: View): string {
       return '#/calendar';
     case 'completed':
       return '#/completed';
+    case 'insights':
+      return '#/insights';
     case 'tag':
       return `#/tag/${encodeURIComponent(view.tag)}`;
   }
@@ -35,6 +37,8 @@ export function parseHash(hash: string): View {
       return value ? { kind: 'inbox' } : { kind: 'calendar' };
     case 'completed':
       return value ? { kind: 'inbox' } : { kind: 'completed' };
+    case 'insights':
+      return value ? { kind: 'inbox' } : { kind: 'insights' };
     case 'tag': {
       let tag: string;
       try {
