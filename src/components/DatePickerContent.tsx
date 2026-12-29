@@ -37,10 +37,8 @@ function monthHeading(monthStart: string): string {
 function calendarCells(monthStart: string): string[] {
   const firstWeekday = new Date(`${monthStart}T00:00:00Z`).getUTCDay();
   const start = addDays(monthStart, -firstWeekday);
-  const [year, month] = monthStart.split('-').map(Number);
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const total = firstWeekday + daysInMonth <= 35 ? 35 : 42;
-  return Array.from({ length: total }, (_, index) => addDays(start, index));
+  // Always render six weeks so trailing dates stay visible and the calendar height is stable.
+  return Array.from({ length: 42 }, (_, index) => addDays(start, index));
 }
 
 /** Native-looking calendar pop-up content shared by quick add, task rows, and task details. */

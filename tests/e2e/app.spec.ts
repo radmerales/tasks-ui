@@ -1523,6 +1523,8 @@ test.describe('Tasks UI', () => {
     await subtaskDatePopover.getByLabel('Pick a date').fill('2027-06-15');
     await page.keyboard.press('Escape');
     await expect(subtaskDatePopover).toBeHidden();
+    // Wait for the popover to finish restoring focus to its trigger before moving on.
+    await expect(dialog.getByLabel('Due date', { exact: true })).toBeFocused();
     await dialog.getByLabel('Add a subtask').fill('Verify milestone dates');
     await expect(dialog.getByLabel('Add a subtask')).toBeFocused();
     await dialog.getByLabel('Add a subtask').press('Enter');
