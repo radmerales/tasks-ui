@@ -663,7 +663,18 @@
     @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink;
   }
 
-  /* Touch swipe feedback: a pill previews the destination and lights up when actionable. */
+  /* Paged tab carousel: pages sit side by side and snap one at a time. */
+  .carousel-track {
+    width: 100%;
+    transform: translate3d(-100%, 0, 0);
+  }
+
+  .carousel-slide {
+    flex: 0 0 100%;
+    min-width: 0;
+  }
+
+  /* Pull-down feedback: a pill previews quick add and lights up when actionable. */
   .swipe-cue-layer {
     pointer-events: none;
     position: absolute;
@@ -702,17 +713,11 @@
       color 100ms ease;
   }
 
-  [data-swipe-root][data-swipe-direction='left'] .swipe-cue[data-swipe-cue='left'],
-  [data-swipe-root][data-swipe-direction='right'] .swipe-cue[data-swipe-cue='right'],
   [data-swipe-root][data-swipe-direction='down'] .swipe-cue[data-swipe-cue='down'] {
     opacity: var(--swipe-progress, 0);
     transform: translateX(-50%) translateY(0);
   }
 
-  [data-swipe-root][data-swipe-ready='true'][data-swipe-direction='left']
-    .swipe-cue[data-swipe-cue='left'],
-  [data-swipe-root][data-swipe-ready='true'][data-swipe-direction='right']
-    .swipe-cue[data-swipe-cue='right'],
   [data-swipe-root][data-swipe-ready='true'][data-swipe-direction='down']
     .swipe-cue[data-swipe-cue='down'] {
     border-color: var(--color-accent);

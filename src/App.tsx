@@ -3,8 +3,6 @@ import {
   Calendar,
   CalendarDays,
   CalendarRange,
-  ChevronLeft,
-  ChevronRight,
   CircleCheck,
   Download,
   Inbox,
@@ -24,6 +22,7 @@ import {
   useState,
   type ChangeEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { CommandPanel, type CommandItem } from './components/CommandPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { Logo } from './components/Logo';
@@ -32,12 +31,7 @@ import { QuickAdd } from './components/QuickAdd';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { SidebarContent } from './components/Sidebar';
 import { TaskDetail } from './components/TaskDetail';
-import {
-  AddTaskTrigger,
-  TaskViewContent,
-  ViewHeader,
-  describeView,
-} from './components/TaskViews';
+import { AddTaskTrigger, TaskViewContent, ViewHeader } from './components/TaskViews';
 import { backupFilename, createBackup, parseBackupFile } from './lib/backup';
 import { LIMITS } from './lib/constants';
 import { formatWeekdayDate, startOfMonth } from './lib/dates';
@@ -101,6 +95,7 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [carouselActive, setCarouselActive] = useState(false);
   const [deleteTaskTarget, setDeleteTaskTarget] = useState<Task | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteTaskDescendantCount, setDeleteTaskDescendantCount] = useState(0);
@@ -155,11 +150,19 @@ export default function App() {
     deleteDialogOpen ||
     importDialogOpen;
 
+  const startCarousel = useCallback(() => {
+    // Neighbor pages must mount synchronously so the first drag frame has content.
+    flushSync(() => setCarouselActive(true));
+  }, []);
+  const endCarousel = useCallback(() => setCarouselActive(false), []);
+
   const mainRef = useSwipeActions<HTMLElement>({
     enabled: ready && !modalOpen,
-    onSwipeLeft: () => navigate(cyclePrimaryView(view, 'next')),
-    onSwipeRight: () => navigate(cyclePrimaryView(view, 'prev')),
+    onNavigate: (direction) =>
+      navigate(cyclePrimaryView(view, direction === 'next' ? 'next' : 'prev')),
     onSwipeDown: openQuickAdd,
+    onCarouselStart: startCarousel,
+    onCarouselEnd: endCarousel,
   });
 
   // Global shortcuts: t for quick add, / for the command panel.
@@ -540,10 +543,8 @@ export default function App() {
     return list;
   }, [data.tasks, handleExportBackup, navigate, openQuickAdd, requestImport]);
 
-  const nextSwipeView = cyclePrimaryView(view, 'next');
-  const prevSwipeView = cyclePrimaryView(view, 'prev');
-  const nextSwipeLabel = describeView(data, nextSwipeView, today).title;
-  const prevSwipeLabel = describeView(data, prevSwipeView, today).title;
+  const prevCarouselView = cyclePrimaryView(view, 'prev');
+  const nextCarouselView = cyclePrimaryView(view, 'next');
   const sidebarAction = (action: () => void) => () => {
     setMobileNavOpen(false);
     action();
@@ -563,6 +564,53 @@ export default function App() {
       onOpenShortcuts={sidebarAction(() => setShortcutsOpen(true))}
       onCloseMobile={inDrawer ? () => setMobileNavOpen(false) : undefined}
     />
+  );
+
+  const renderViewPanel = (panelView: View, isActive: boolean) => (
+    <div
+      className={
+        panelView.kind === 'calendar'
+          ? 'mx-auto w-full max-w-[1440px] px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pt-10'
+          : 'mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10'
+      }
+    >
+      <ViewHeader
+        data={data}
+        view={panelView}
+        today={today}
+        calendarMonth={calendarMonth}
+        onCalendarMonthChange={setCalendarMonth}
+      />
+
+      {isActive && quickAddOpen && panelView.kind !== 'completed' ? (
+        <QuickAdd
+          view={panelView}
+          today={today}
+          focusToken={quickAddFocusToken}
+          onClose={() => setQuickAddOpen(false)}
+          onCreated={handleQuickAddCreated}
+        />
+      ) : panelView.kind !== 'completed' && panelView.kind !== 'calendar' ? (
+        <AddTaskTrigger onClick={openQuickAdd} />
+      ) : null}
+
+      <TaskViewContent
+        data={data}
+        view={panelView}
+        today={today}
+        calendarMonth={calendarMonth}
+        onCalendarMonthChange={setCalendarMonth}
+        onOpenTask={handleOpenTask}
+        onAddSubtask={handleAddSubtask}
+        onToggleTask={handleToggleTask}
+        onRequestDeleteTask={handleRequestDeleteTask}
+        onQuickDeleteTask={handleQuickDeleteTask}
+        onTagClick={handleTagClick}
+        onOpenQuickAdd={openQuickAdd}
+        onMoveTask={handleMoveTask}
+        onMoveTaskToDate={handleMoveTaskToDate}
+      />
+    </div>
   );
 
   if (!ready) {
@@ -610,14 +658,6 @@ export default function App() {
         />
 
         <div className="swipe-cue-layer" aria-hidden="true">
-          <div className="swipe-cue" data-swipe-cue="left">
-            <ChevronLeft size={15} strokeWidth={2.4} />
-            <span>{nextSwipeLabel}</span>
-          </div>
-          <div className="swipe-cue" data-swipe-cue="right">
-            <span>{prevSwipeLabel}</span>
-            <ChevronRight size={15} strokeWidth={2.4} />
-          </div>
           <div className="swipe-cue" data-swipe-cue="down">
             <Plus size={15} strokeWidth={2.5} />
             <span className="swipe-cue-idle">Pull down to add task</span>
@@ -647,52 +687,28 @@ export default function App() {
           id="main-content"
           ref={mainRef}
           tabIndex={-1}
-          className="min-h-0 flex-1 overflow-y-auto outline-none"
+          className="min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto outline-none"
         >
-          <div
-            data-swipe-surface
-            className={
-              view.kind === 'calendar'
-                ? 'mx-auto w-full max-w-[1440px] px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pt-10'
-                : 'mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10'
-            }
-          >
-            <ViewHeader
-              data={data}
-              view={view}
-              today={today}
-              calendarMonth={calendarMonth}
-              onCalendarMonthChange={setCalendarMonth}
-            />
-
-            {quickAddOpen && view.kind !== 'completed' ? (
-              <QuickAdd
-                view={view}
-                today={today}
-                focusToken={quickAddFocusToken}
-                onClose={() => setQuickAddOpen(false)}
-                onCreated={handleQuickAddCreated}
-              />
-            ) : view.kind !== 'completed' && view.kind !== 'calendar' ? (
-              <AddTaskTrigger onClick={openQuickAdd} />
-            ) : null}
-
-            <TaskViewContent
-              data={data}
-              view={view}
-              today={today}
-              calendarMonth={calendarMonth}
-              onCalendarMonthChange={setCalendarMonth}
-              onOpenTask={handleOpenTask}
-              onAddSubtask={handleAddSubtask}
-              onToggleTask={handleToggleTask}
-              onRequestDeleteTask={handleRequestDeleteTask}
-              onQuickDeleteTask={handleQuickDeleteTask}
-              onTagClick={handleTagClick}
-              onOpenQuickAdd={openQuickAdd}
-              onMoveTask={handleMoveTask}
-              onMoveTaskToDate={handleMoveTaskToDate}
-            />
+          <div data-carousel-track className="carousel-track flex w-full items-start">
+            <section
+              data-carousel-slide="prev"
+              className="carousel-slide"
+              aria-hidden={carouselActive ? true : undefined}
+              inert={carouselActive}
+            >
+              {carouselActive ? renderViewPanel(prevCarouselView, false) : null}
+            </section>
+            <section data-carousel-slide="current" data-swipe-surface className="carousel-slide">
+              {renderViewPanel(view, true)}
+            </section>
+            <section
+              data-carousel-slide="next"
+              className="carousel-slide"
+              aria-hidden={carouselActive ? true : undefined}
+              inert={carouselActive}
+            >
+              {carouselActive ? renderViewPanel(nextCarouselView, false) : null}
+            </section>
           </div>
         </main>
       </div>

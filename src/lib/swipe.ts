@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import type { View } from '../types';
 
 export const SWIPE_SLOP = 12;
@@ -7,6 +8,7 @@ export const SWIPE_DOWN_THRESHOLD = 64;
 
 export type SwipeDirection = 'left' | 'right' | 'down';
 export type SwipeAxis = 'horizontal' | 'vertical';
+export type CarouselDirection = 'next' | 'prev';
 
 const PRIMARY_VIEWS: readonly View[] = [
   { kind: 'inbox' },
@@ -22,11 +24,18 @@ const QUICK_DOWN_THRESHOLD = 44;
 const FLICK_SPEED = 0.65; // px per ms
 
 const SWIPE_EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
-const SWIPE_EASE_IN = 'cubic-bezier(0.4, 0, 1, 1)';
-const HORIZONTAL_DRAG_LIMIT = 64;
+const CAROUSEL_EASE = 'cubic-bezier(0.22, 0.85, 0.25, 1)';
 const VERTICAL_DRAG_LIMIT = 40;
 const DRAG_FREE_DISTANCE = 32;
 const DRAG_RESISTANCE = 0.28;
+
+// Carousel anchoring: drag a page far enough, or flick it, and it snaps to the neighbor.
+const CAROUSEL_SNAP_RATIO = 0.2;
+const CAROUSEL_FLICK_RATIO = 0.12;
+const CAROUSEL_FLICK_MIN = 32;
+const CAROUSEL_FLICK_SPEED = 0.45; // px per ms
+const CAROUSEL_SETTLE_DURATION = 260;
+const CAROUSEL_SNAP_BACK_DURATION = 220;
 
 /** Returns the swipe action for a completed gesture, or null below threshold. */
 export function resolveSwipe(
@@ -51,6 +60,27 @@ export function resolveSwipe(
     return 'down';
   }
   return null;
+}
+
+/**
+ * Decides whether a horizontal drag should anchor to the neighboring page.
+ * Returns the direction to reveal, or null when the drag should spring back.
+ */
+export function resolveCarouselCommit(
+  dx: number,
+  elapsedMs: number,
+  width: number,
+): CarouselDirection | null {
+  if (!Number.isFinite(width) || width <= 0) return null;
+  const distance = Math.abs(dx);
+  const ratio = distance / width;
+  const velocity = elapsedMs > 0 ? distance / elapsedMs : 0;
+  const flickMinimum = Math.max(CAROUSEL_FLICK_MIN, width * CAROUSEL_FLICK_RATIO);
+  const shouldCommit =
+    ratio >= CAROUSEL_SNAP_RATIO ||
+    (distance >= flickMinimum && velocity >= CAROUSEL_FLICK_SPEED);
+  if (!shouldCommit) return null;
+  return dx < 0 ? 'next' : 'prev';
 }
 
 /** Cycles through the primary navigation views in sidebar order. */
@@ -111,14 +141,6 @@ function dampedDistance(distance: number, limit: number): number {
   return Math.sign(distance) * Math.min(limit, damped);
 }
 
-function thresholdForSwipe(axis: SwipeAxis, distance: number, elapsedMs: number): number {
-  const isFlick = elapsedMs > 0 && distance / elapsedMs >= FLICK_SPEED;
-  if (axis === 'horizontal') {
-    return isFlick ? QUICK_HORIZONTAL_THRESHOLD : SWIPE_HORIZONTAL_THRESHOLD;
-  }
-  return isFlick ? QUICK_DOWN_THRESHOLD : SWIPE_DOWN_THRESHOLD;
-}
-
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -135,30 +157,33 @@ interface GestureState {
 
 export interface SwipeActionsOptions {
   enabled?: boolean;
-  onSwipeLeft: () => void;
-  onSwipeRight: () => void;
+  onNavigate: (direction: CarouselDirection) => void;
   onSwipeDown: () => void;
+  /** Called when a horizontal drag starts and neighbor pages need to be mounted. */
+  onCarouselStart: () => void;
+  /** Called once the carousel has settled back onto a single page. */
+  onCarouselEnd: () => void;
 }
 
 /**
- * Touch-only swipe gestures for the main content area:
- * - swipe left/right cycles the primary views
- * - swipe down opens quick add, but only at the top of the scroll area
+ * Touch-only gestures for the main content area:
+ * - horizontal drags move a paged carousel one-to-one with the finger and
+ *   anchor onto the neighboring tab on release (no action-preview cues)
+ * - swipe down at the top of the scroll area opens quick add
  *
- * Content follows the finger with light resistance, springs back below
- * threshold, and settles with a short, subtle transition when committed.
- * Gestures that start on controls, editable fields, draggable rows, or inside
- * horizontally scrollable boards are left to their native behavior.
+ * The carousel renders the previous and next views side by side while a drag
+ * is active, so pages slide in directly under the finger and snap into place.
  */
 export function useSwipeActions<T extends HTMLElement>({
   enabled = true,
-  onSwipeLeft,
-  onSwipeRight,
+  onNavigate,
   onSwipeDown,
+  onCarouselStart,
+  onCarouselEnd,
 }: SwipeActionsOptions): RefObject<T | null> {
   const ref = useRef<T>(null);
-  const callbacks = useRef({ onSwipeLeft, onSwipeRight, onSwipeDown });
-  callbacks.current = { onSwipeLeft, onSwipeRight, onSwipeDown };
+  const callbacks = useRef({ onNavigate, onSwipeDown, onCarouselStart, onCarouselEnd });
+  callbacks.current = { onNavigate, onSwipeDown, onCarouselStart, onCarouselEnd };
 
   useEffect(() => {
     if (!enabled) return;
@@ -171,14 +196,37 @@ export function useSwipeActions<T extends HTMLElement>({
     let gesture: GestureState | null = null;
     let activeAnimation: Animation | null = null;
     let pendingFinish: (() => void) | null = null;
-    let enterFrame = 0;
     let sequence = 0;
     let committing = false;
+    let carouselOpen = false;
+    let carouselWidth = 0;
+    let carouselOffset = 0;
 
-    function invoke(direction: SwipeDirection) {
-      if (direction === 'left') callbacks.current.onSwipeLeft();
-      else if (direction === 'right') callbacks.current.onSwipeRight();
-      else callbacks.current.onSwipeDown();
+    function getTrack(): HTMLElement | null {
+      return container.querySelector<HTMLElement>('[data-carousel-track]');
+    }
+
+    function openCarousel() {
+      if (carouselOpen) return;
+      carouselOpen = true;
+      // Neighbor pages must be in the DOM before the first drag frame paints.
+      flushSync(() => callbacks.current.onCarouselStart());
+    }
+
+    function closeCarousel() {
+      if (!carouselOpen) return;
+      carouselOpen = false;
+      callbacks.current.onCarouselEnd();
+    }
+
+    function resetTrackVisual() {
+      const track = getTrack();
+      if (track) {
+        track.style.removeProperty('transform');
+        track.style.removeProperty('will-change');
+      }
+      carouselWidth = 0;
+      carouselOffset = 0;
     }
 
     function clearCueState() {
@@ -199,10 +247,6 @@ export function useSwipeActions<T extends HTMLElement>({
 
     function cancelActiveAnimation() {
       sequence += 1;
-      if (enterFrame) {
-        cancelAnimationFrame(enterFrame);
-        enterFrame = 0;
-      }
       if (activeAnimation) {
         const animation = activeAnimation;
         activeAnimation = null;
@@ -210,44 +254,35 @@ export function useSwipeActions<T extends HTMLElement>({
       }
     }
 
-    function resetAll() {
-      pendingFinish = null;
-      cancelActiveAnimation();
-      committing = false;
-      clearSurfaceVisual();
+    function applyCarouselOffset(offset: number, width: number) {
+      const track = getTrack();
+      if (!track) return;
+      track.style.willChange = 'transform';
+      track.style.transform = `translate3d(${-width + offset}px, 0, 0)`;
     }
 
-    function updateDragVisual(
-      axis: SwipeAxis,
-      dx: number,
-      dy: number,
-      elapsedMs: number,
-    ) {
+    function updateVerticalDragVisual(dy: number, elapsedMs: number) {
       if (!surface) return;
-
-      const direction: SwipeDirection =
-        axis === 'horizontal' ? (dx < 0 ? 'left' : 'right') : 'down';
-      const distance = axis === 'horizontal' ? Math.abs(dx) : Math.max(0, dy);
-      const threshold = thresholdForSwipe(axis, distance, elapsedMs);
+      const distance = Math.max(0, dy);
+      const threshold = thresholdForDown(distance, elapsedMs);
       const progress = Math.min(1, distance / threshold);
-      const ready = resolveSwipe(dx, dy, elapsedMs) === direction;
-      const transform =
-        axis === 'horizontal'
-          ? `translate3d(${dampedDistance(dx, HORIZONTAL_DRAG_LIMIT)}px, 0, 0)`
-          : `translate3d(0, ${dampedDistance(Math.max(0, dy), VERTICAL_DRAG_LIMIT)}px, 0)`;
+      const ready = resolveSwipe(0, dy, elapsedMs) === 'down';
 
-      surface.style.willChange = 'transform, opacity';
-      surface.style.transform = transform;
-      surface.style.opacity =
-        axis === 'horizontal' ? String(1 - progress * 0.04) : '1';
-      root.dataset.swipeAxis = axis;
-      root.dataset.swipeDirection = direction;
+      surface.style.willChange = 'transform';
+      surface.style.transform = `translate3d(0, ${dampedDistance(distance, VERTICAL_DRAG_LIMIT)}px, 0)`;
+      root.dataset.swipeAxis = 'vertical';
+      root.dataset.swipeDirection = 'down';
       root.style.setProperty('--swipe-progress', progress.toFixed(3));
       if (ready) root.dataset.swipeReady = 'true';
       else delete root.dataset.swipeReady;
     }
 
-    function animateSpringBack(quick: boolean) {
+    function thresholdForDown(distance: number, elapsedMs: number): number {
+      const isFlick = elapsedMs > 0 && distance / elapsedMs >= FLICK_SPEED;
+      return isFlick ? QUICK_DOWN_THRESHOLD : SWIPE_DOWN_THRESHOLD;
+    }
+
+    function animateVerticalSpringBack(quick: boolean) {
       clearCueState();
       if (!surface) {
         clearSurfaceVisual();
@@ -255,18 +290,17 @@ export function useSwipeActions<T extends HTMLElement>({
       }
 
       const currentTransform = surface.style.transform || 'translate3d(0, 0, 0)';
-      const currentOpacity = surface.style.opacity || '1';
       surface.style.removeProperty('transform');
-      surface.style.removeProperty('opacity');
       surface.style.removeProperty('will-change');
 
       if (prefersReducedMotion()) {
+        surface.style.removeProperty('opacity');
         return;
       }
 
       const animation = surface.animate(
         [
-          { transform: currentTransform, opacity: currentOpacity },
+          { transform: currentTransform, opacity: 1 },
           { transform: 'translate3d(0, 0, 0)', opacity: 1 },
         ],
         { duration: quick ? 140 : 190, easing: SWIPE_EASE_OUT },
@@ -279,123 +313,138 @@ export function useSwipeActions<T extends HTMLElement>({
         .catch(() => {});
     }
 
-    function startHorizontalCommit(direction: 'left' | 'right', quick: boolean) {
-      if (!surface) {
-        committing = false;
-        invoke(direction);
+    function finishCarouselNavigation(direction: CarouselDirection) {
+      const track = getTrack();
+      if (track) {
+        track.style.removeProperty('transform');
+        track.style.removeProperty('will-change');
+      }
+      carouselWidth = 0;
+      carouselOffset = 0;
+      committing = false;
+      pendingFinish = null;
+      flushSync(() => {
+        callbacks.current.onNavigate(direction);
+        if (carouselOpen) {
+          carouselOpen = false;
+          callbacks.current.onCarouselEnd();
+        }
+      });
+    }
+
+    function commitCarousel(direction: CarouselDirection, quick: boolean) {
+      committing = true;
+      const track = getTrack();
+      if (!track || carouselWidth <= 0 || prefersReducedMotion()) {
+        finishCarouselNavigation(direction);
         return;
       }
 
+      const width = carouselWidth;
+      const current = -width + carouselOffset;
+      const target = direction === 'next' ? -width * 2 : 0;
       const seq = ++sequence;
-      const sign = direction === 'left' ? -1 : 1;
-      const exitX = sign * (quick ? 40 : 52);
-      const enterX = -sign * (quick ? 12 : 16);
-      const exitDuration = quick ? 75 : 110;
-      const enterDuration = quick ? 120 : 165;
-      const currentTransform = surface.style.transform || 'translate3d(0, 0, 0)';
-      const currentOpacity = surface.style.opacity || '1';
-
-      const exitAnimation = surface.animate(
+      const animation = track.animate(
         [
-          { transform: currentTransform, opacity: currentOpacity },
-          { transform: `translate3d(${exitX}px, 0, 0)`, opacity: 0 },
+          { transform: `translate3d(${current}px, 0, 0)` },
+          { transform: `translate3d(${target}px, 0, 0)` },
         ],
-        { duration: exitDuration, easing: SWIPE_EASE_IN, fill: 'forwards' },
+        {
+          duration: quick ? 190 : CAROUSEL_SETTLE_DURATION,
+          easing: CAROUSEL_EASE,
+        },
       );
-      activeAnimation = exitAnimation;
+      activeAnimation = animation;
 
       let settled = false;
-      const finish = (animateEnter: boolean) => {
+      const finish = (immediate: boolean) => {
         if (settled) return;
         settled = true;
         pendingFinish = null;
-        if (activeAnimation === exitAnimation) activeAnimation = null;
-        exitAnimation.cancel();
-        if (seq !== sequence) return;
-        committing = false;
-
-        if (!animateEnter || !surface.isConnected) {
-          clearSurfaceVisual();
-          invoke(direction);
-          return;
-        }
-
-        // Position the incoming view slightly toward the opposite edge before navigating.
-        surface.style.transform = `translate3d(${enterX}px, 0, 0)`;
-        surface.style.opacity = '0';
-        surface.style.willChange = 'transform, opacity';
-        invoke(direction);
-
-        enterFrame = requestAnimationFrame(() => {
-          enterFrame = 0;
-          if (seq !== sequence || !surface.isConnected) return;
-
-          const enterAnimation = surface.animate(
-            [
-              { transform: `translate3d(${enterX}px, 0, 0)`, opacity: 0 },
-              { transform: 'translate3d(0, 0, 0)', opacity: 1 },
-            ],
-            { duration: enterDuration, easing: SWIPE_EASE_OUT },
-          );
-          activeAnimation = enterAnimation;
-          surface.style.removeProperty('transform');
-          surface.style.removeProperty('opacity');
-          surface.style.removeProperty('will-change');
-          enterAnimation.finished
-            .then(() => {
-              if (activeAnimation === enterAnimation) activeAnimation = null;
-            })
-            .catch(() => {});
-        });
+        if (activeAnimation === animation) activeAnimation = null;
+        if (!immediate && seq !== sequence) return;
+        animation.cancel();
+        finishCarouselNavigation(direction);
       };
 
-      pendingFinish = () => finish(false);
-      exitAnimation.finished.then(() => finish(true)).catch(() => {});
+      pendingFinish = () => finish(true);
+      animation.finished.then(() => finish(false)).catch(() => {});
     }
 
-    function commitSwipe(direction: SwipeDirection, quick: boolean) {
+    function snapBackCarousel(quick: boolean) {
+      committing = true;
+      const track = getTrack();
+      if (!track || carouselWidth <= 0 || prefersReducedMotion()) {
+        resetTrackVisual();
+        committing = false;
+        closeCarousel();
+        return;
+      }
+
+      const width = carouselWidth;
+      const current = -width + carouselOffset;
+      const seq = ++sequence;
+      const animation = track.animate(
+        [
+          { transform: `translate3d(${current}px, 0, 0)` },
+          { transform: `translate3d(${-width}px, 0, 0)` },
+        ],
+        {
+          duration: quick ? 160 : CAROUSEL_SNAP_BACK_DURATION,
+          easing: SWIPE_EASE_OUT,
+        },
+      );
+      activeAnimation = animation;
+
+      const settle = () => {
+        if (activeAnimation === animation) activeAnimation = null;
+        if (seq !== sequence) return;
+        resetTrackVisual();
+        committing = false;
+        closeCarousel();
+      };
+
+      pendingFinish = settle;
+      animation.finished.then(settle).catch(() => {});
+    }
+
+    function commitDown(quick: boolean) {
       committing = true;
       clearCueState();
 
       if (prefersReducedMotion() || !surface) {
         committing = false;
         clearSurfaceVisual();
-        invoke(direction);
+        callbacks.current.onSwipeDown();
         return;
       }
 
-      if (direction === 'down') {
-        const currentTransform = surface.style.transform || 'translate3d(0, 0, 0)';
-        const currentOpacity = surface.style.opacity || '1';
-        surface.style.removeProperty('transform');
-        surface.style.removeProperty('opacity');
-        surface.style.removeProperty('will-change');
-        committing = false;
+      const currentTransform = surface.style.transform || 'translate3d(0, 0, 0)';
+      surface.style.removeProperty('transform');
+      surface.style.removeProperty('opacity');
+      surface.style.removeProperty('will-change');
+      committing = false;
 
-        const animation = surface.animate(
-          [
-            { transform: currentTransform, opacity: currentOpacity },
-            { transform: 'translate3d(0, 0, 0)', opacity: 1 },
-          ],
-          { duration: quick ? 150 : 190, easing: SWIPE_EASE_OUT },
-        );
-        activeAnimation = animation;
-        animation.finished
-          .then(() => {
-            if (activeAnimation === animation) activeAnimation = null;
-          })
-          .catch(() => {});
-        invoke('down');
-        return;
-      }
-
-      startHorizontalCommit(direction, quick);
+      const animation = surface.animate(
+        [
+          { transform: currentTransform, opacity: 1 },
+          { transform: 'translate3d(0, 0, 0)', opacity: 1 },
+        ],
+        { duration: quick ? 150 : 190, easing: SWIPE_EASE_OUT },
+      );
+      activeAnimation = animation;
+      animation.finished
+        .then(() => {
+          if (activeAnimation === animation) activeAnimation = null;
+        })
+        .catch(() => {});
+      callbacks.current.onSwipeDown();
     }
 
     function abortGesture() {
-      const hadVisual = gesture?.axis !== null && gesture?.axis !== undefined;
+      const hadVerticalVisual = gesture?.axis === 'vertical';
       gesture = null;
-      if (hadVisual) animateSpringBack(false);
+      if (hadVerticalVisual) animateVerticalSpringBack(false);
       else clearCueState();
     }
 
@@ -413,11 +462,15 @@ export function useSwipeActions<T extends HTMLElement>({
       // transition is finishing: settle that navigation immediately and continue.
       if (committing) {
         pendingFinish?.();
+        committing = false;
       }
 
-      // Keep taps and quick repeat swipes responsive while a view is settling in.
-      if (activeAnimation || enterFrame) {
-        resetAll();
+      // Keep taps and quick repeat swipes responsive while a page is settling in.
+      if (activeAnimation) {
+        cancelActiveAnimation();
+        resetTrackVisual();
+        clearSurfaceVisual();
+        closeCarousel();
       }
 
       const touch = event.touches[0];
@@ -454,6 +507,9 @@ export function useSwipeActions<T extends HTMLElement>({
             return;
           }
           gesture.axis = 'horizontal';
+          openCarousel();
+          carouselWidth = container.clientWidth || window.innerWidth;
+          carouselOffset = 0;
         } else {
           // Swiping down only creates a task when the content is already at the top;
           // otherwise let the browser scroll the list normally.
@@ -469,7 +525,14 @@ export function useSwipeActions<T extends HTMLElement>({
         event.preventDefault();
       }
       const elapsed = Math.max(1, performance.now() - gesture.startTime);
-      updateDragVisual(gesture.axis, dx, dy, elapsed);
+
+      if (gesture.axis === 'horizontal') {
+        const width = carouselWidth || 1;
+        carouselOffset = Math.max(-width, Math.min(width, dx));
+        applyCarouselOffset(carouselOffset, width);
+      } else {
+        updateVerticalDragVisual(dy, elapsed);
+      }
     }
 
     function handleTouchEnd(event: TouchEvent) {
@@ -486,23 +549,28 @@ export function useSwipeActions<T extends HTMLElement>({
       const elapsed = Math.max(1, performance.now() - current.startTime);
       const dx = current.lastX - current.startX;
       const dy = current.lastY - current.startY;
-      const distance = Math.max(Math.abs(dx), Math.abs(dy));
-      const quick = elapsed <= 180 || distance / elapsed >= FLICK_SPEED;
-      const direction = resolveSwipe(dx, dy, elapsed);
-      const matchesAxis =
-        direction !== null &&
-        ((current.axis === 'horizontal' && direction !== 'down') ||
-          (current.axis === 'vertical' && direction === 'down'));
 
-      if (!matchesAxis) {
-        if (current.axis !== null) animateSpringBack(quick);
+      if (current.axis === 'horizontal') {
+        if (event.cancelable) event.preventDefault();
+        const quick = elapsed <= 180 || Math.abs(dx) / elapsed >= FLICK_SPEED;
+        const direction = resolveCarouselCommit(dx, elapsed, carouselWidth);
+        if (direction) commitCarousel(direction, quick);
+        else snapBackCarousel(quick);
         return;
       }
 
-      if (event.cancelable) {
-        event.preventDefault();
+      if (current.axis !== 'vertical') return;
+
+      const distance = Math.max(Math.abs(dx), Math.abs(dy));
+      const quick = elapsed <= 180 || distance / elapsed >= FLICK_SPEED;
+      const direction = resolveSwipe(dx, dy, elapsed);
+      if (direction !== 'down') {
+        animateVerticalSpringBack(quick);
+        return;
       }
-      commitSwipe(direction, quick);
+
+      if (event.cancelable) event.preventDefault();
+      commitDown(quick);
     }
 
     container.addEventListener('touchstart', handleTouchStart, { passive: true });
@@ -516,6 +584,11 @@ export function useSwipeActions<T extends HTMLElement>({
       committing = false;
       cancelActiveAnimation();
       clearSurfaceVisual();
+      resetTrackVisual();
+      if (carouselOpen) {
+        carouselOpen = false;
+        callbacks.current.onCarouselEnd();
+      }
       container.removeEventListener('touchstart', handleTouchStart);
       container.removeEventListener('touchmove', handleTouchMove);
       container.removeEventListener('touchend', handleTouchEnd);

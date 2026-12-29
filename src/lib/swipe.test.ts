@@ -4,6 +4,7 @@ import {
   SWIPE_DOWN_THRESHOLD,
   SWIPE_HORIZONTAL_THRESHOLD,
   cyclePrimaryView,
+  resolveCarouselCommit,
   resolveSwipe,
 } from './swipe';
 
@@ -31,6 +32,25 @@ describe('resolveSwipe', () => {
     expect(resolveSwipe(-35, 0, 50)).toBeNull();
     expect(resolveSwipe(0, 43, 50)).toBeNull();
     expect(resolveSwipe(-40, 0, 300)).toBeNull();
+  });
+});
+
+describe('resolveCarouselCommit', () => {
+  it('anchors past the distance threshold', () => {
+    expect(resolveCarouselCommit(-90, 600, 390)).toBe('next');
+    expect(resolveCarouselCommit(90, 600, 390)).toBe('prev');
+    expect(resolveCarouselCommit(-70, 600, 390)).toBeNull();
+  });
+
+  it('recognizes quick flicks after a minimum travel distance', () => {
+    expect(resolveCarouselCommit(-60, 80, 390)).toBe('next');
+    expect(resolveCarouselCommit(60, 80, 390)).toBe('prev');
+    expect(resolveCarouselCommit(-30, 20, 390)).toBeNull();
+    expect(resolveCarouselCommit(-60, 400, 390)).toBeNull();
+  });
+
+  it('ignores invalid widths', () => {
+    expect(resolveCarouselCommit(-200, 100, 0)).toBeNull();
   });
 });
 

@@ -2362,17 +2362,32 @@ test.describe('Tasks UI', () => {
   test.describe('mobile swipe actions', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-    test('swipe down opens quick add and swipe left/right cycles tabs', async ({ page }) => {
+    test('swipe down opens quick add and dragging left/right pages the tab carousel', async ({
+      page,
+    }) => {
       const root = page.locator('[data-swipe-root]');
       const surface = page.locator('[data-swipe-surface]');
+      const track = page.locator('[data-carousel-track]');
       const downCue = page.locator('[data-swipe-cue="down"]');
-      const leftCue = page.locator('[data-swipe-cue="left"]');
+      const nextSlide = page.locator('[data-carousel-slide="next"]');
+      const prevSlide = page.locator('[data-carousel-slide="prev"]');
 
       await openFresh(page);
 
-      // A short horizontal nudge stays on the current tab.
-      await swipeOnPage(page, 30, 0);
+      // Horizontal tabs use a carousel, not action-preview cues.
+      await expect(page.locator('.swipe-cue-layer .swipe-cue')).toHaveCount(1);
+      await expect(page.locator('[data-swipe-cue="left"]')).toHaveCount(0);
+      await expect(page.locator('[data-swipe-cue="right"]')).toHaveCount(0);
+
+      // A short horizontal nudge follows the finger then springs back to the current tab.
+      await swipeOnPage(page, 30, 0, async () => {
+        const transform = await track.evaluate((el) => (el as HTMLElement).style.transform);
+        expect(transform).toMatch(/translate3d\(-\d+\.?\d*px/);
+        await expect(page.locator('[data-carousel-slide="current"] h1')).toContainText('Inbox');
+      });
       await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+      await expect(nextSlide).toBeEmpty();
+      await expect(prevSlide).toBeEmpty();
 
       // Swiping down follows the finger, lights up the add-task cue, then opens quick add.
       await swipeOnPage(page, 0, 140, async () => {
@@ -2391,30 +2406,29 @@ test.describe('Tasks UI', () => {
       await page.getByRole('button', { name: 'Close quick add' }).click();
       await expect(quickAdd).toHaveCount(0);
 
-      // Swipe left previews the next tab with a cue and moves the surface with the finger.
+      // Dragging left moves the track one-to-one and brings the next tab in alongside it.
       await swipeOnPage(page, -110, 0, async () => {
-        await expect(root).toHaveAttribute('data-swipe-direction', 'left');
-        await expect(root).toHaveAttribute('data-swipe-ready', 'true');
-        const transform = await surface.evaluate((el) => (el as HTMLElement).style.transform);
-        expect(transform).toMatch(/translate3d\(-\d/);
-        await expect(leftCue).toContainText('All tasks');
-        await expect
-          .poll(() => leftCue.evaluate((el) => Number(getComputedStyle(el).opacity)))
-          .toBeGreaterThan(0.5);
+        const transform = await track.evaluate((el) => (el as HTMLElement).style.transform);
+        expect(transform).toMatch(/translate3d\(-\d+\.?\d*px/);
+        await expect(nextSlide).toContainText('All tasks');
+        await expect(root).not.toHaveAttribute('data-swipe-direction', /left|right/);
       });
       await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
+      await expect(nextSlide).toBeEmpty();
       await swipeOnPage(page, -110, 0);
       await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 
-      // Swipe right goes back, and wraps from Inbox to Completed.
+      // Dragging right goes back, and wraps from Inbox to Completed.
       await swipeOnPage(page, 110, 0);
       await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
       await swipeOnPage(page, 110, 0);
       await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
-      await swipeOnPage(page, 110, 0);
+      await swipeOnPage(page, 110, 0, async () => {
+        await expect(prevSlide).toContainText('Completed');
+      });
       await expect(page.getByRole('heading', { level: 1, name: 'Completed' })).toBeVisible();
 
-      // Swipe left wraps forward from Completed to Inbox.
+      // Dragging left wraps forward from Completed to Inbox.
       await swipeOnPage(page, -110, 0);
       await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
     });

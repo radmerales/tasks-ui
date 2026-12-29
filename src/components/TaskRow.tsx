@@ -254,7 +254,7 @@ function SubtaskItem({
           testId="subtask-status"
         />
         <div
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2"
+          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 md:items-center"
           onClick={(event) => {
             event.stopPropagation();
             onOpen(task);
@@ -267,7 +267,7 @@ function SubtaskItem({
                   type="button"
                   onClick={(event) => event.stopPropagation()}
                   className={cn(
-                    'inline-flex shrink-0 items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-[11px] leading-4 font-medium transition-colors hover:text-ink',
+                    'mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-[11px] leading-4 font-medium transition-colors hover:text-ink md:mt-0',
                     isDone
                       ? 'text-faint'
                       : overdue
@@ -292,26 +292,28 @@ function SubtaskItem({
               />
             </Popover.Root>
           )}
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpen(task);
-            }}
-            className={cn(
-              'min-w-0 flex-1 truncate text-left text-[13px] leading-[19px] font-normal outline-none',
-              isDone ? 'text-faint line-through' : 'text-ink',
+          <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1 md:contents">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpen(task);
+              }}
+              className={cn(
+                'min-w-0 flex-1 basis-24 text-left text-[13px] leading-[19px] font-normal break-words whitespace-normal outline-none md:flex-initial md:basis-auto md:truncate',
+                isDone ? 'text-faint line-through' : 'text-ink',
+              )}
+              data-testid="subtask-title"
+            >
+              {task.title}
+            </button>
+            {hasDescription && (
+              <span className="inline-flex shrink-0 items-center text-faint" title="Has a description">
+                <AlignLeft size={12} aria-hidden="true" />
+                <span className="sr-only">Has a description</span>
+              </span>
             )}
-            data-testid="subtask-title"
-          >
-            {task.title}
-          </button>
-          {hasDescription && (
-            <span className="inline-flex shrink-0 items-center text-faint" title="Has a description">
-              <AlignLeft size={12} aria-hidden="true" />
-              <span className="sr-only">Has a description</span>
-            </span>
-          )}
+          </div>
         </div>
         <button
           type="button"
@@ -492,7 +494,7 @@ export function TaskRow({
         />
 
         <div
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2"
+          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 md:items-center"
           onClick={() => onOpen(task)}
           data-testid="task-content"
         >
@@ -503,7 +505,7 @@ export function TaskRow({
                   type="button"
                   onClick={(event) => event.stopPropagation()}
                   className={cn(
-                    'inline-flex shrink-0 items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-xs leading-4 font-medium transition-colors hover:text-ink',
+                    'mt-[3px] inline-flex shrink-0 items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-xs leading-4 font-medium transition-colors hover:text-ink md:mt-0',
                     isDone
                       ? 'text-faint'
                       : overdue
@@ -529,60 +531,62 @@ export function TaskRow({
             </Popover.Root>
           )}
 
-          {task.parentId !== null && <SubtaskIcon />}
+          <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1 md:contents">
+            {task.parentId !== null && <SubtaskIcon />}
 
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpen(task);
-            }}
-            className={cn(
-              'min-w-0 truncate text-left text-[14px] leading-[22px] font-normal outline-none',
-              isDone ? 'text-faint line-through' : 'text-ink',
-            )}
-            data-testid="task-title"
-          >
-            {task.title}
-          </button>
-
-          {visibleTags.length > 0 && (
-            <span
-              className="flex max-w-[50%] min-w-0 shrink items-center gap-1 overflow-hidden"
-              data-testid="task-tags"
-            >
-              {visibleTags.map((tag) => (
-                <TagPill
-                  key={tag}
-                  tag={tag}
-                  className="min-w-0"
-                  onClick={isDone ? undefined : () => onTagClick(tag)}
-                />
-              ))}
-              {hiddenTagCount > 0 && (
-                <span
-                  className="shrink-0 text-[11px] font-medium text-faint"
-                  title={task.tags
-                    .slice(MAX_VISIBLE_TAGS)
-                    .map((tag) => `#${tag}`)
-                    .join(' ')}
-                >
-                  +{hiddenTagCount}
-                </span>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpen(task);
+              }}
+              className={cn(
+                'min-w-0 flex-initial text-left text-[14px] leading-[22px] font-normal break-words whitespace-normal outline-none md:flex-initial md:basis-auto md:truncate',
+                isDone ? 'text-faint line-through' : 'text-ink',
               )}
-            </span>
-          )}
-
-          {hasDescription && (
-            <span
-              className="inline-flex shrink-0 items-center text-faint"
-              title="Has a description"
-              data-testid="task-description-indicator"
+              data-testid="task-title"
             >
-              <AlignLeft size={12} aria-hidden="true" />
-              <span className="sr-only">Has a description</span>
-            </span>
-          )}
+              {task.title}
+            </button>
+
+            {visibleTags.length > 0 && (
+              <span
+                className="flex max-w-full min-w-0 flex-wrap items-center gap-1 md:max-w-[50%] md:flex-nowrap md:shrink md:overflow-hidden"
+                data-testid="task-tags"
+              >
+                {visibleTags.map((tag) => (
+                  <TagPill
+                    key={tag}
+                    tag={tag}
+                    className="min-w-0"
+                    onClick={isDone ? undefined : () => onTagClick(tag)}
+                  />
+                ))}
+                {hiddenTagCount > 0 && (
+                  <span
+                    className="shrink-0 text-[11px] font-medium text-faint"
+                    title={task.tags
+                      .slice(MAX_VISIBLE_TAGS)
+                      .map((tag) => `#${tag}`)
+                      .join(' ')}
+                  >
+                    +{hiddenTagCount}
+                  </span>
+                )}
+              </span>
+            )}
+
+            {hasDescription && (
+              <span
+                className="mt-[5px] inline-flex shrink-0 items-center text-faint md:mt-0"
+                title="Has a description"
+                data-testid="task-description-indicator"
+              >
+                <AlignLeft size={12} aria-hidden="true" />
+                <span className="sr-only">Has a description</span>
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="-mr-1 flex shrink-0 items-center gap-0.5">
