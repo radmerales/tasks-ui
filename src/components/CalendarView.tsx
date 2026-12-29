@@ -16,6 +16,7 @@ import {
   daysBetween,
   formatDayNumber,
   formatFullDate,
+  formatShortDate,
   formatWeekdayDate,
   getMonthGridDates,
   startOfMonth,
@@ -40,6 +41,7 @@ const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const BAR_TOP = 34;
 const BAR_SLOT_HEIGHT = 24;
 const BAR_HEIGHT = 22;
+const DRAFT_TASK_ID = '__calendar_draft__';
 
 interface CalendarViewProps {
   data: AppData;
@@ -353,19 +355,28 @@ function CalendarTaskBar({
 
 interface CalendarQuickAddAnchor {
   date: string;
+  endDate: string | null;
   left: number;
   top: number;
+}
+
+interface CalendarDraft {
+  dueDate: string;
+  endDate: string | null;
+  title: string;
+  tags: string[];
 }
 
 interface CalendarQuickAddProps {
   anchor: CalendarQuickAddAnchor;
   tagColors: Record<string, number>;
   tasks: Task[];
+  onPreviewChange: (title: string, tags: string[]) => void;
   onCreate: (draft: {
     title: string;
     tags: string[];
     dueDate: string;
-    endDate: null;
+    endDate: string | null;
   }) => void;
   onClose: () => void;
 }
@@ -387,6 +398,7 @@ function CalendarQuickAdd({
   anchor,
   tagColors,
   tasks,
+  onPreviewChange,
   onCreate,
   onClose,
 }: CalendarQuickAddProps) {
@@ -424,7 +436,10 @@ function CalendarQuickAdd({
   function selectTag(tag: string) {
     if (!tagContext) return;
     const before = value.slice(0, tagContext.tokenStart);
-    setValue(`${before}#${tag} `);
+    const nextValue = `${before}#${tag} `;
+    setValue(nextValue);
+    const preview = parseQuickAdd(nextValue);
+    onPreviewChange(preview.title, preview.tags);
     setActiveIndex(0);
     setSuggestionsDismissed(false);
     setError(null);
@@ -507,7 +522,7 @@ function CalendarQuickAdd({
       title: parsed.title,
       tags: parsed.tags,
       dueDate: anchor.date,
-      endDate: null,
+      endDate: anchor.endDate,
     });
   }
 
@@ -516,7 +531,11 @@ function CalendarQuickAdd({
       ref={panelRef}
       role="dialog"
       aria-modal="false"
-      aria-label={`Add task on ${formatFullDate(anchor.date)}`}
+      aria-label={
+        anchor.endDate && anchor.endDate !== anchor.date
+          ? `Add task from ${formatFullDate(anchor.date)} to ${formatFullDate(anchor.endDate)}`
+          : `Add task on ${formatFullDate(anchor.date)}`
+      }
       data-testid="calendar-quick-add"
       className="calendar-quick-add fixed z-[90] w-[286px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl border border-line bg-canvas p-3 shadow-pop"
       style={{
@@ -536,7 +555,9 @@ function CalendarQuickAdd({
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-[11px] font-semibold tracking-[0.04em] text-faint uppercase">
-          {formatWeekdayDate(anchor.date)}
+          {anchor.endDate && anchor.endDate !== anchor.date
+            ? `${formatShortDate(anchor.date, anchor.date)} – ${formatShortDate(anchor.endDate, anchor.date)}`
+            : formatWeekdayDate(anchor.date)}
         </span>
         <button
           type="button"
@@ -553,7 +574,10 @@ function CalendarQuickAdd({
           ref={inputRef}
           value={value}
           onChange={(event) => {
-            setValue(event.target.value);
+            const nextValue = event.target.value;
+            setValue(nextValue);
+            const preview = parseQuickAdd(nextValue);
+            onPreviewChange(preview.title, preview.tags);
             setActiveIndex(0);
             setSuggestionsDismissed(false);
             if (error) setError(null);
@@ -691,6 +715,7 @@ export function CalendarView({
   const [quickAddAnchor, setQuickAddAnchor] = useState<CalendarQuickAddAnchor | null>(
     null,
   );
+  const [calendarDraft, setCalendarDraft] = useState<CalendarDraft | null>(null);
   const resizeSessionRef = useRef<{
     task: Task;
     edge: ResizeEdge;
@@ -698,6 +723,7 @@ export function CalendarView({
   } | null>(null);
   const suppressOpenUntilRef = useRef(0);
   const weeksRef = useRef<HTMLDivElement>(null);
+  const draftDragCleanupRef = useRef<(() => void) | null>(null);
 
   const gridDates = useMemo(() => getMonthGridDates(monthCursor), [monthCursor]);
   const monthKey = monthCursor.slice(0, 7);
@@ -710,13 +736,36 @@ export function CalendarView({
   }, [gridDates]);
 
   const effectiveTasks = useMemo(() => {
-    if (!resizePreview) return data.tasks;
-    return data.tasks.map((task) =>
-      task.id === resizePreview.taskId
-        ? { ...task, dueDate: resizePreview.dueDate, endDate: resizePreview.endDate }
-        : task,
-    );
-  }, [data.tasks, resizePreview]);
+    let tasks = data.tasks;
+    if (resizePreview) {
+      tasks = tasks.map((task) =>
+        task.id === resizePreview.taskId
+          ? { ...task, dueDate: resizePreview.dueDate, endDate: resizePreview.endDate }
+          : task,
+      );
+    }
+    if (calendarDraft) {
+      const now = new Date().toISOString();
+      tasks = [
+        ...tasks,
+        {
+          id: DRAFT_TASK_ID,
+          title: calendarDraft.title || 'New task',
+          description: '',
+          tags: calendarDraft.tags,
+          dueDate: calendarDraft.dueDate,
+          endDate: calendarDraft.endDate,
+          parentId: null,
+          status: 'todo',
+          completedAt: null,
+          createdAt: now,
+          updatedAt: now,
+          order: Number.MAX_SAFE_INTEGER,
+        },
+      ];
+    }
+    return tasks;
+  }, [calendarDraft, data.tasks, resizePreview]);
 
   const segmentsByWeek = useMemo(() => {
     const result: TaskSegment[][] = weeks.map(() => []);
@@ -777,15 +826,14 @@ export function CalendarView({
     return result;
   }, [effectiveTasks, weeks]);
 
-  const updateResizePreview = useCallback(
-    (clientX: number, clientY: number) => {
-      const session = resizeSessionRef.current;
+  const dateFromPoint = useCallback(
+    (clientX: number, clientY: number): string | null => {
       const container = weeksRef.current;
-      if (!session || !container) return;
+      if (!container) return null;
       const weekEls = container.querySelectorAll<HTMLElement>(
         '[data-testid="calendar-week"]',
       );
-      if (weekEls.length === 0) return;
+      if (weekEls.length === 0) return null;
 
       let weekIndex = 0;
       let minDistance = Number.POSITIVE_INFINITY;
@@ -805,12 +853,21 @@ export function CalendarView({
       }
 
       const rect = weekEls[weekIndex].getBoundingClientRect();
-      if (rect.width <= 0) return;
+      if (rect.width <= 0) return null;
       const col = Math.min(
         6,
         Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 7)),
       );
-      const targetDate = weeks[weekIndex]?.[col];
+      return weeks[weekIndex]?.[col] ?? null;
+    },
+    [weeks],
+  );
+
+  const updateResizePreview = useCallback(
+    (clientX: number, clientY: number) => {
+      const session = resizeSessionRef.current;
+      if (!session) return;
+      const targetDate = dateFromPoint(clientX, clientY);
       if (!targetDate) return;
 
       const range = rangeForResize(session.task, session.edge, targetDate);
@@ -829,19 +886,21 @@ export function CalendarView({
           : nextPreview,
       );
     },
-    [weeks],
+    [dateFromPoint],
   );
 
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   useEffect(
     () => () => {
       resizeCleanupRef.current?.();
+      draftDragCleanupRef.current?.();
     },
     [],
   );
 
   useEffect(() => {
     setQuickAddAnchor(null);
+    setCalendarDraft(null);
   }, [monthCursor]);
 
   const handleOpenTask = useCallback(
@@ -1016,7 +1075,11 @@ export function CalendarView({
     [data.tasks, draggedTaskId, onMoveTask, onMoveTaskToDate],
   );
 
-  function openQuickAddForDate(date: string, cell: HTMLElement) {
+  function openQuickAddForDate(
+    date: string,
+    endDate: string | null,
+    cell: HTMLElement,
+  ) {
     if (performance.now() < suppressOpenUntilRef.current) return;
     const rect = cell.getBoundingClientRect();
     const popupWidth = Math.min(286, window.innerWidth - 16);
@@ -1031,19 +1094,116 @@ export function CalendarView({
       8,
       Math.min(rect.top + 28, window.innerHeight - popupMaxHeight - 8),
     );
-    setQuickAddAnchor({ date, left, top });
+    setQuickAddAnchor({ date, endDate, left, top });
   }
+
+  function closeQuickAdd() {
+    setQuickAddAnchor(null);
+    setCalendarDraft(null);
+  }
+
+  const handleDraftPreviewChange = useCallback((title: string, tags: string[]) => {
+    setCalendarDraft((current) =>
+      current ? { ...current, title, tags } : current,
+    );
+  }, []);
 
   function handleQuickAddCreate(draft: {
     title: string;
     tags: string[];
     dueDate: string;
-    endDate: null;
+    endDate: string | null;
   }) {
     const created = addTask(draft);
     if (created) {
-      setQuickAddAnchor(null);
+      closeQuickAdd();
     }
+  }
+
+  function openQuickAddForEmptyDate(date: string, cell: HTMLElement) {
+    setCalendarDraft({ dueDate: date, endDate: null, title: '', tags: [] });
+    openQuickAddForDate(date, null, cell);
+  }
+
+  function handleCellPointerDown(
+    event: ReactPointerEvent<HTMLDivElement>,
+    date: string,
+  ) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (performance.now() < suppressOpenUntilRef.current) return;
+    event.preventDefault();
+    draftDragCleanupRef.current?.();
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startCell = event.currentTarget;
+    let lastPointerDate = date;
+    let currentDraft: CalendarDraft = {
+      dueDate: date,
+      endDate: null,
+      title: '',
+      tags: [],
+    };
+    setQuickAddAnchor(null);
+    setCalendarDraft(currentDraft);
+
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+    let finished = false;
+
+    function handlePointerMove(moveEvent: PointerEvent) {
+      const targetDate = dateFromPoint(moveEvent.clientX, moveEvent.clientY);
+      if (targetDate) lastPointerDate = targetDate;
+      if (
+        Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 3 &&
+        (!targetDate || targetDate === date)
+      ) {
+        return;
+      }
+      if (!targetDate) return;
+      const [rangeStart, rangeEnd] =
+        date <= targetDate ? [date, targetDate] : [targetDate, date];
+      currentDraft = {
+        dueDate: rangeStart,
+        endDate: rangeStart === rangeEnd ? null : rangeEnd,
+        title: '',
+        tags: [],
+      };
+      setCalendarDraft(currentDraft);
+    }
+
+    function cleanup(openPrompt: boolean) {
+      if (finished) return;
+      finished = true;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      document.body.style.userSelect = previousUserSelect;
+      draftDragCleanupRef.current = null;
+      if (!openPrompt) {
+        setCalendarDraft(null);
+        return;
+      }
+      setCalendarDraft(currentDraft);
+      const anchorCell =
+        document.querySelector<HTMLElement>(
+          `[data-testid="calendar-cell"][data-date="${lastPointerDate}"]`,
+        ) ?? startCell;
+      openQuickAddForDate(currentDraft.dueDate, currentDraft.endDate, anchorCell);
+    }
+
+    function handlePointerUp() {
+      cleanup(true);
+    }
+
+    function handlePointerCancel() {
+      cleanup(false);
+    }
+
+    draftDragCleanupRef.current = () => cleanup(false);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
   }
 
   function handleCellDragOver(event: DragEvent<HTMLElement>, date: string) {
@@ -1121,10 +1281,7 @@ export function CalendarView({
                           data-date={date}
                           data-in-month={inMonth ? 'true' : 'false'}
                           data-drop-active={cellDropActive ? 'true' : undefined}
-                          onClick={(event) => {
-                            if (event.button !== 0) return;
-                            openQuickAddForDate(date, event.currentTarget);
-                          }}
+                          onPointerDown={(event) => handleCellPointerDown(event, date)}
                           onContextMenu={(event) => {
                             const cell = event.currentTarget;
                             const items: ContextMenuEntry[] = [
@@ -1132,7 +1289,7 @@ export function CalendarView({
                                 id: 'add-task',
                                 label: 'Add task',
                                 icon: <Plus size={15} aria-hidden="true" />,
-                                onSelect: () => openQuickAddForDate(date, cell),
+                                onSelect: () => openQuickAddForEmptyDate(date, cell),
                               },
                               { kind: 'separator' },
                               {
@@ -1141,7 +1298,7 @@ export function CalendarView({
                                 icon: <CalendarDays size={15} aria-hidden="true" />,
                                 disabled: monthKey === today.slice(0, 7),
                                 onSelect: () => {
-                                  setQuickAddAnchor(null);
+                                  closeQuickAdd();
                                   onMonthChange(startOfMonth(today));
                                 },
                               },
@@ -1203,30 +1360,59 @@ export function CalendarView({
                             height: `${BAR_HEIGHT}px`,
                           }}
                         >
-                          <CalendarTaskBar
-                            task={task}
-                            allTasks={data.tasks}
-                            today={today}
-                            colorIndex={colorIndex}
-                            draggedTaskId={draggedTaskId}
-                            activeDrop={activeDrop}
-                            isResizing={resizePreview?.taskId === task.id}
-                            continuesLeft={segment.continuesLeft}
-                            continuesRight={segment.continuesRight}
-                            showStartHandle={!segment.continuesLeft}
-                            showEndHandle={!segment.continuesRight}
-                            onOpen={handleOpenTask}
-                            onAddSubtask={onAddSubtask}
-                            onToggle={onToggleTask}
-                            onRequestDelete={onRequestDeleteTask}
-                            onDragStartBar={handleDragStartBar}
-                            onDragEndBar={handleDragEndBar}
-                            onDragOverBar={handleDragOverBar}
-                            onDragLeaveBar={handleDragLeaveBar}
-                            onDropBar={handleDropBar}
-                            onResizeStart={handleResizeStart}
-                            onResizeKey={handleResizeKey}
-                          />
+                          {task.id === DRAFT_TASK_ID ? (
+                            <div
+                              data-testid="calendar-draft-task"
+                              data-date={task.dueDate ?? undefined}
+                              data-end-date={task.endDate ?? undefined}
+                              data-color-index={colorIndex ?? 'none'}
+                              className={cn(
+                                'calendar-task pointer-events-none relative flex h-full min-w-0 items-center gap-1 px-1.5 text-left opacity-85 shadow-soft ring-1 ring-accent/35',
+                                `tag-tone-${colorIndex ?? 'none'} cal-tone-${colorIndex ?? 'none'}`,
+                                !segment.continuesLeft && 'rounded-l-md',
+                                !segment.continuesRight && 'rounded-r-md',
+                              )}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="calendar-task-circle flex h-[13px] w-[13px] shrink-0 items-center justify-center rounded-full border"
+                              />
+                              <span
+                                data-testid="calendar-draft-title"
+                                className={cn(
+                                  'min-w-0 flex-1 truncate text-[11px] leading-none font-medium',
+                                  !calendarDraft?.title && 'italic opacity-70',
+                                )}
+                              >
+                                {task.title}
+                              </span>
+                            </div>
+                          ) : (
+                            <CalendarTaskBar
+                              task={task}
+                              allTasks={data.tasks}
+                              today={today}
+                              colorIndex={colorIndex}
+                              draggedTaskId={draggedTaskId}
+                              activeDrop={activeDrop}
+                              isResizing={resizePreview?.taskId === task.id}
+                              continuesLeft={segment.continuesLeft}
+                              continuesRight={segment.continuesRight}
+                              showStartHandle={!segment.continuesLeft}
+                              showEndHandle={!segment.continuesRight}
+                              onOpen={handleOpenTask}
+                              onAddSubtask={onAddSubtask}
+                              onToggle={onToggleTask}
+                              onRequestDelete={onRequestDeleteTask}
+                              onDragStartBar={handleDragStartBar}
+                              onDragEndBar={handleDragEndBar}
+                              onDragOverBar={handleDragOverBar}
+                              onDragLeaveBar={handleDragLeaveBar}
+                              onDropBar={handleDropBar}
+                              onResizeStart={handleResizeStart}
+                              onResizeKey={handleResizeKey}
+                            />
+                          )}
                         </div>
                       );
                     })}
@@ -1242,12 +1428,13 @@ export function CalendarView({
 
       {quickAddAnchor && (
         <CalendarQuickAdd
-          key={quickAddAnchor.date}
+          key={`${quickAddAnchor.date}-${quickAddAnchor.endDate ?? ''}`}
           anchor={quickAddAnchor}
           tagColors={data.tagColors}
           tasks={data.tasks}
+          onPreviewChange={handleDraftPreviewChange}
           onCreate={handleQuickAddCreate}
-          onClose={() => setQuickAddAnchor(null)}
+          onClose={closeQuickAdd}
         />
       )}
     </section>

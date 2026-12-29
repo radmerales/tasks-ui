@@ -2208,6 +2208,12 @@ test.describe('Tasks UI', () => {
     const input = prompt.getByLabel('Task title');
     await expect(input).toBeFocused();
 
+    // The live draft task is already visible on the clicked day while typing.
+    const draft = page.getByTestId('calendar-draft-task');
+    await expect(draft).toBeVisible();
+    await expect(draft).toHaveAttribute('data-date', targetDate);
+    await expect(draft).toContainText('New task');
+
     const submit = prompt.getByTestId('calendar-quick-add-submit');
     await expect(submit).toBeDisabled();
     const tagPreview = prompt.getByTestId('calendar-quick-add-tags');
@@ -2216,12 +2222,14 @@ test.describe('Tasks UI', () => {
     // Typing a partial tag offers existing workspace tags; clicking selects one.
     await input.fill('Buy milk #er');
     await expect(suggestions).toBeVisible();
+    await expect(draft).toContainText('Buy milk');
     await expect(
       suggestions.getByRole('option').filter({ hasText: '#errands' }),
     ).toHaveCount(1);
     await suggestions.getByRole('option').filter({ hasText: '#errands' }).click();
     await expect(input).toHaveValue('Buy milk #errands ');
     await expect(tagPreview).toContainText('#errands');
+    await expect(draft).toHaveAttribute('data-color-index', String(tagColorIndex('errands', {})));
 
     // Keyboard navigation adds another tag with Enter.
     await input.pressSequentially('#ho');
@@ -2236,6 +2244,7 @@ test.describe('Tasks UI', () => {
 
     await submit.click();
     await expect(prompt).toHaveCount(0);
+    await expect(draft).toHaveCount(0);
 
     const createdChip = page
       .locator(`[data-testid="calendar-task"][data-date="${targetDate}"]`)
@@ -2257,12 +2266,96 @@ test.describe('Tasks UI', () => {
     const anotherDate = await findEmptyCellDate();
     await page.locator(`[data-testid="calendar-cell"][data-date="${anotherDate}"]`).click();
     await expect(prompt).toBeVisible();
+    await expect(page.getByTestId('calendar-draft-task')).toBeVisible();
     await input.fill('Never added');
     await prompt.getByRole('button', { name: 'Cancel' }).click();
     await expect(prompt).toHaveCount(0);
+    await expect(page.getByTestId('calendar-draft-task')).toHaveCount(0);
     await expect(
       page.getByTestId('calendar-task').filter({ hasText: 'Never added' }),
     ).toHaveCount(0);
+  });
+
+  test('dragging across empty calendar days previews a multi-day task and opens the prompt on release', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await loadSamples(page);
+    await page.getByTestId('nav-calendar').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Calendar' })).toBeVisible();
+
+    const pair = await page.getByTestId('calendar-week').evaluateAll((weeks) => {
+      const occupied = new Set(
+        Array.from(
+          document.querySelectorAll(
+            '[data-testid="calendar-task"],[data-testid="calendar-draft-task"]',
+          ),
+        ).map((element) => element.getAttribute('data-date')),
+      );
+      for (const week of weeks) {
+        const dates = Array.from(
+          week.querySelectorAll('[data-testid="calendar-cell"]'),
+        ).map((cell) => cell.getAttribute('data-date'));
+        for (let index = 0; index < dates.length - 1; index += 1) {
+          const start = dates[index];
+          const end = dates[index + 1];
+          if (start && end && !occupied.has(start) && !occupied.has(end)) {
+            return [start, end] as [string, string];
+          }
+        }
+      }
+      return null;
+    });
+    expect(pair).not.toBeNull();
+    const [startDate, endDate] = pair as [string, string];
+
+    const startCell = page.locator(
+      `[data-testid="calendar-cell"][data-date="${startDate}"]`,
+    );
+    const endCell = page.locator(`[data-testid="calendar-cell"][data-date="${endDate}"]`);
+    await startCell.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const startBox = await startCell.boundingBox();
+    const endBox = await endCell.boundingBox();
+    if (!startBox || !endBox) throw new Error('Missing calendar cell geometry');
+
+    await page.mouse.move(
+      startBox.x + startBox.width / 2,
+      startBox.y + startBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      endBox.x + endBox.width / 2,
+      endBox.y + endBox.height / 2,
+      { steps: 8 },
+    );
+
+    const draft = page.getByTestId('calendar-draft-task');
+    await expect(draft).toBeVisible();
+    await expect(draft).toHaveAttribute('data-date', startDate);
+    await expect(draft).toHaveAttribute('data-end-date', endDate);
+    // No prompt until the drag is released.
+    await expect(page.getByTestId('calendar-quick-add')).toHaveCount(0);
+
+    await page.mouse.up();
+    const prompt = page.getByTestId('calendar-quick-add');
+    await expect(prompt).toBeVisible();
+    await expect(draft).toHaveAttribute('data-date', startDate);
+    await expect(draft).toHaveAttribute('data-end-date', endDate);
+
+    const input = prompt.getByLabel('Task title');
+    await input.fill('Sprint planning #work');
+    await expect(draft).toContainText('Sprint planning');
+
+    await prompt.getByRole('button', { name: 'Add task' }).click();
+    await expect(prompt).toHaveCount(0);
+    await expect(page.getByTestId('calendar-draft-task')).toHaveCount(0);
+
+    const createdChip = page
+      .getByTestId('calendar-task')
+      .filter({ hasText: 'Sprint planning' });
+    await expect(createdChip).toBeVisible();
+    await expect(createdChip).toHaveAttribute('data-date', startDate);
+    await expect(createdChip).toHaveAttribute('data-end-date', endDate);
   });
 
   test.describe('mobile swipe actions', () => {
