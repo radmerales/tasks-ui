@@ -1367,7 +1367,7 @@ export function CalendarView({
                               data-end-date={task.endDate ?? undefined}
                               data-color-index={colorIndex ?? 'none'}
                               className={cn(
-                                'calendar-task pointer-events-none relative flex h-full min-w-0 items-center gap-1 px-1.5 text-left opacity-85 shadow-soft ring-1 ring-accent/35',
+                                'calendar-task pointer-events-none relative flex h-full min-w-0 items-center gap-1 px-1.5 text-left opacity-85 shadow-soft ring-2 ring-[var(--cal-ink)]',
                                 `tag-tone-${colorIndex ?? 'none'} cal-tone-${colorIndex ?? 'none'}`,
                                 !segment.continuesLeft && 'rounded-l-md',
                                 !segment.continuesRight && 'rounded-r-md',
