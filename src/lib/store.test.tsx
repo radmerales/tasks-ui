@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { MAX_SUBTASK_DEPTH } from './constants';
+import { addDays, todayString } from './dates';
 import { getSubtreeTasks } from './hierarchy';
 import { createMemoryStorage, type StorageAdapter } from './storage';
 import { TaskProvider, useTasks } from './store';
@@ -580,6 +581,7 @@ describe('task store', () => {
           parentId: null,
           status: 'todo' as const,
           completedAt: null,
+          recurrence: null,
           createdAt: '2026-12-27T00:00:00.000Z',
           updatedAt: '2026-12-27T00:00:00.000Z',
           order: 1,
@@ -691,5 +693,82 @@ describe('task store', () => {
       result.current.dismissStorageWarning();
     });
     expect(result.current.dismissedStorageWarning).toBe(true);
+  });
+
+  it('rolls recurring tasks to their next date instead of completing them', async () => {
+    const { result } = await setup();
+    const today = todayString();
+    let task!: Task;
+    let child!: Task;
+    act(() => {
+      task = result.current.addTask({
+        title: 'Daily standup',
+        dueDate: today,
+        endDate: addDays(today, 2),
+        recurrence: 'daily',
+      })!;
+      child = result.current.addSubtask(task.id, 'Post update')!;
+      result.current.setTaskStatus(child.id, 'done');
+    });
+    expect(task.recurrence).toBe('daily');
+
+    let rolled!: Task | null;
+    act(() => {
+      rolled = result.current.setTaskStatus(task.id, 'done');
+    });
+    const stored = result.current.data.tasks.find((entry) => entry.id === task.id)!;
+    expect(stored).toMatchObject({
+      status: 'todo',
+      completedAt: null,
+      dueDate: addDays(today, 1),
+      endDate: addDays(today, 3),
+      recurrence: 'daily',
+    });
+    expect(rolled?.id).toBe(task.id);
+    expect(rolled?.status).toBe('todo');
+    // Subtasks reset for the next occurrence.
+    expect(result.current.data.tasks.find((entry) => entry.id === child.id)).toMatchObject({
+      status: 'todo',
+      completedAt: null,
+    });
+
+    // Changing or clearing the repeat schedule is stored per task.
+    act(() => {
+      result.current.updateTask(task.id, { recurrence: 'weekly' });
+    });
+    expect(result.current.data.tasks.find((entry) => entry.id === task.id)?.recurrence).toBe(
+      'weekly',
+    );
+    act(() => {
+      result.current.updateTask(task.id, { recurrence: null });
+    });
+    expect(result.current.data.tasks.find((entry) => entry.id === task.id)?.recurrence).toBeNull();
+  });
+
+  it('restores the previous occurrence date when undoing a recurring completion', async () => {
+    const { result } = await setup();
+    const today = todayString();
+    let task!: Task;
+    act(() => {
+      task = result.current.addTask({
+        title: 'Weekly review',
+        dueDate: today,
+        recurrence: 'weekly',
+      })!;
+    });
+    const snapshot = [result.current.data.tasks.find((entry) => entry.id === task.id)!];
+    act(() => {
+      result.current.setTaskStatus(task.id, 'done');
+    });
+    expect(result.current.data.tasks.find((entry) => entry.id === task.id)?.dueDate).toBe(
+      addDays(today, 7),
+    );
+    act(() => {
+      expect(result.current.restoreTaskStatuses(snapshot)).toBe(true);
+    });
+    expect(result.current.data.tasks.find((entry) => entry.id === task.id)).toMatchObject({
+      status: 'todo',
+      dueDate: today,
+    });
   });
 });

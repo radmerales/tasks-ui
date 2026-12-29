@@ -27,6 +27,7 @@ function task(partial: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
     parentId: null,
     status: 'todo',
     completedAt: null,
+    recurrence: null,
     createdAt: localIso(2026, 12, 20, 9),
     updatedAt: localIso(2026, 12, 20, 9),
     order: 1,

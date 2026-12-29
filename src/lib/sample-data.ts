@@ -12,12 +12,13 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
     new Date(now.getTime() - offsetMinutes * 60_000).toISOString();
 
   function rootTask(
-    task: Omit<Task, 'parentId' | 'tags' | 'description' | 'dueDate' | 'endDate' | 'completedAt'> & {
+    task: Omit<Task, 'parentId' | 'tags' | 'description' | 'dueDate' | 'endDate' | 'completedAt' | 'recurrence'> & {
       description?: string;
       tags?: string[];
       dueDate?: string | null;
       endDate?: string | null;
       completedAt?: string | null;
+      recurrence?: Task['recurrence'];
     },
   ): Task {
     return {
@@ -26,6 +27,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       dueDate: null,
       endDate: null,
       completedAt: null,
+      recurrence: null,
       ...task,
       parentId: null,
     };
@@ -50,6 +52,7 @@ export function createSampleData(today: string, now: Date = new Date()): AppData
       parentId,
       status,
       completedAt: completedOffset === null ? null : stamp(completedOffset),
+      recurrence: null,
       createdAt: stamp(createdOffset),
       updatedAt: stamp(completedOffset ?? createdOffset),
       order,

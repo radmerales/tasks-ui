@@ -28,6 +28,7 @@ function makeTask(overrides: Partial<Task>): Task {
     parentId: null,
     status: 'todo',
     completedAt: null,
+    recurrence: null,
     createdAt: '2026-12-20T10:00:00.000Z',
     updatedAt: '2026-12-20T10:00:00.000Z',
     order: 1,

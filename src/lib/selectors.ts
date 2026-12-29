@@ -1,5 +1,6 @@
 import { LIMITS, MAX_SUBTASK_DEPTH } from './constants';
 import { isValidDateString } from './dates';
+import { normalizeRecurrence } from './recurrence';
 import { isTaskDone, isTaskOpen } from './task-status';
 import { normalizeTagName, sanitizeTagColors } from './tags';
 import type { AppData, Task, View } from '../types';
@@ -203,6 +204,7 @@ export function sanitizeData(data: AppData): AppData {
       endDate,
       tags: cleanTags(task.tags),
       completedAt: validTimestampOrNull(task.completedAt),
+      recurrence: normalizeRecurrence(task.recurrence),
     };
   });
 

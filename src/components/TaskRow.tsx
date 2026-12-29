@@ -9,6 +9,7 @@ import {
   MoreHorizontal,
   Pencil,
   Play,
+  Repeat,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import { useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { cn } from '../lib/cn';
 import { formatDateRangeLabel } from '../lib/dates';
 import { canMoveTask, getOpenSubtasks } from '../lib/hierarchy';
+import { recurrenceDescription } from '../lib/recurrence';
 import { useTasks } from '../lib/store';
 import { statusMenuLabel } from '../lib/task-status';
 import type { Task, TaskDropPosition } from '../types';
@@ -281,6 +283,17 @@ function SubtaskItem({
           onToggle={(reverse) => onToggle(task, reverse)}
           testId="subtask-status"
         />
+        {task.recurrence && (
+          <span
+            role="img"
+            aria-label={recurrenceDescription(task.recurrence)}
+            title={recurrenceDescription(task.recurrence)}
+            data-testid="subtask-repeat-indicator"
+            className={cn('inline-flex shrink-0 items-center', isDone ? 'text-faint' : 'text-muted')}
+          >
+            <Repeat size={11} aria-hidden="true" />
+          </span>
+        )}
         <div
           className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 md:items-center"
           onClick={(event) => {
@@ -471,6 +484,8 @@ export function TaskRow({
 
       const due = content.querySelector<HTMLElement>('[data-testid="task-due-date"]');
       if (due) push(due.getBoundingClientRect().width);
+      const repeat = content.querySelector<HTMLElement>('[data-testid="task-repeat-indicator"]');
+      if (repeat) push(repeat.getBoundingClientRect().width);
       const icon = content.querySelector<HTMLElement>('[data-testid="subtask-icon"]');
       if (icon) push(icon.getBoundingClientRect().width);
       push(measureTitleWidth(title, task.title));
@@ -497,7 +512,7 @@ export function TaskRow({
       observer.disconnect();
       media.removeEventListener('change', measure);
     };
-  }, [task.title, task.dueDate, task.description, task.parentId, tagsKey]);
+  }, [task.title, task.dueDate, task.description, task.parentId, task.recurrence, tagsKey]);
 
   function handleDragOver(event: DragEvent<HTMLDivElement>) {
     if (!draggedTaskId) return;
@@ -637,6 +652,22 @@ export function TaskRow({
                 </Popover.Root>
               ) : null;
 
+            const repeatControl = task.recurrence ? (
+              <span
+                role="img"
+                aria-label={recurrenceDescription(task.recurrence)}
+                title={recurrenceDescription(task.recurrence)}
+                data-testid="task-repeat-indicator"
+                className={cn(
+                  'inline-flex shrink-0 items-center',
+                  !overflowLayout && 'mt-[5px] md:mt-0',
+                  isDone ? 'text-faint' : 'text-muted',
+                )}
+              >
+                <Repeat size={12} aria-hidden="true" />
+              </span>
+            ) : null;
+
             const subtaskIcon = task.parentId !== null ? <SubtaskIcon /> : null;
 
             const titleControl = (
@@ -699,13 +730,15 @@ export function TaskRow({
             ) : null;
 
             if (overflowLayout) {
-              const meta = dateControl || subtaskIcon || tagsControl || descriptionControl;
+              const meta =
+                dateControl || repeatControl || subtaskIcon || tagsControl || descriptionControl;
               return (
                 <>
                   {titleControl}
                   {meta && (
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                       {dateControl}
+                      {repeatControl}
                       {subtaskIcon}
                       {tagsControl}
                       {descriptionControl}
@@ -718,6 +751,7 @@ export function TaskRow({
             return (
               <>
                 {dateControl}
+                {repeatControl}
                 <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1 md:contents">
                   {subtaskIcon}
                   {titleControl}

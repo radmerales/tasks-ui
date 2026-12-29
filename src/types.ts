@@ -5,6 +5,11 @@ export const TASK_STATUSES = ['todo', 'doing', 'done'] as const;
 
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+/** Recurring repeat presets. */
+export const RECURRENCE_OPTIONS = ['daily', 'weekdays', 'weekly', 'monthly'] as const;
+
+export type Recurrence = (typeof RECURRENCE_OPTIONS)[number];
+
 export interface Task {
   id: string;
   title: string;
@@ -20,6 +25,8 @@ export interface Task {
   status: TaskStatus;
   /** Set only while status is "done"; cleared when a task is reopened. */
   completedAt: string | null;
+  /** Repeat schedule for recurring tasks; null for one-off tasks. */
+  recurrence: Recurrence | null;
   createdAt: string;
   updatedAt: string;
   /** Root tasks sort higher first; siblings sort lower first (checklist order). */
@@ -48,10 +55,11 @@ export interface TaskDraft {
   tags?: string[];
   dueDate?: string | null;
   endDate?: string | null;
+  recurrence?: Recurrence | null;
 }
 
 export type TaskPatch = Partial<
-  Pick<Task, 'title' | 'description' | 'tags' | 'dueDate' | 'endDate'>
+  Pick<Task, 'title' | 'description' | 'tags' | 'dueDate' | 'endDate' | 'recurrence'>
 >;
 
 /** Where a dragged task should land relative to a drop target row. */

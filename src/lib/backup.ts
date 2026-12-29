@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { DATA_VERSION, TASK_STATUSES, type AppData, type Task } from '../types';
+import { DATA_VERSION, RECURRENCE_OPTIONS, TASK_STATUSES, type AppData, type Task } from '../types';
 import { LIMITS } from './constants';
 import { isValidDateString } from './dates';
+import { normalizeRecurrence } from './recurrence';
 import { createId } from './ids';
 import { sanitizeData } from './selectors';
 import { normalizeTagName, TAG_COLOR_COUNT } from './tags';
@@ -60,6 +61,7 @@ const taskCoreFields = {
   status: z.enum(TASK_STATUSES).optional(),
   completed: z.boolean().optional(),
   completedAt: timestampSchema.nullable().optional(),
+  recurrence: z.enum(RECURRENCE_OPTIONS).nullable().optional(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   order: z.number().finite(),
@@ -175,6 +177,7 @@ function upgradeTask(raw: RawV1Task | RawV2Task | RawV3Task, parentId: string | 
     parentId,
     status,
     completedAt,
+    recurrence: normalizeRecurrence(raw.recurrence),
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     order: raw.order,
@@ -194,6 +197,7 @@ function flattenLegacySubtasks(rawTask: RawV1Task): Task[] {
       parentId: rawTask.id,
       status,
       completedAt: status === 'done' ? (subtask.completedAt ?? rawTask.updatedAt) : null,
+      recurrence: null,
       createdAt: subtask.createdAt,
       updatedAt: subtask.completedAt ?? subtask.createdAt,
       order: index + 1,

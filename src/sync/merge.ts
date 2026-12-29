@@ -1,7 +1,8 @@
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
+import { normalizeRecurrence } from '../lib/recurrence';
 import { normalizeTagName, TAG_COLOR_COUNT } from '../lib/tags';
-import type { AppData, Task, TaskStatus } from '../types';
+import { RECURRENCE_OPTIONS, type AppData, type Recurrence, type Task, type TaskStatus } from '../types';
 
 export interface Clock {
   wallMs: number;
@@ -32,6 +33,7 @@ export interface TaskRecord {
   tags: FieldVersion<string[]>;
   dueDate: FieldVersion<string | null>;
   endDate: FieldVersion<string | null>;
+  recurrence: FieldVersion<Recurrence | null>;
   parentId: FieldVersion<string | null>;
   order: FieldVersion<number>;
   work: FieldVersion<WorkValue>;
@@ -56,6 +58,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const BANNED_IDS = new Set(['__proto__', 'prototype', 'constructor']);
 const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const STATUSES = new Set<TaskStatus>(['todo', 'doing', 'done']);
+const RECURRENCES = new Set<Recurrence>(RECURRENCE_OPTIONS);
 const MAX_RECORDS = LIMITS.tasks * 2;
 
 export function stableStringify(value: unknown): string {
@@ -154,7 +157,8 @@ function assertId(value: unknown): asserts value is string {
 function validateRecord(raw: unknown): asserts raw is TaskRecord {
   if (!isObject(raw)) throw new Error('Invalid sync record');
   const hasEndDate = 'endDate' in raw;
-  const keys = Object.keys(raw).filter((key) => key !== 'endDate').sort();
+  const hasRecurrence = 'recurrence' in raw;
+  const keys = Object.keys(raw).filter((key) => key !== 'endDate' && key !== 'recurrence').sort();
   if (
     keys.join(',') !==
     'createdAt,deleted,description,dueDate,order,parentId,tags,title,work'
@@ -191,6 +195,14 @@ function validateRecord(raw: unknown): asserts raw is TaskRecord {
     }
   } else {
     raw.endDate = { value: null, clock: (raw.createdAt as FieldVersion<string>).clock };
+  }
+  if (hasRecurrence) {
+    assertField(raw.recurrence);
+    if (raw.recurrence.value !== null && (typeof raw.recurrence.value !== 'string' || !RECURRENCES.has(raw.recurrence.value as Recurrence))) {
+      throw new Error('Invalid task recurrence');
+    }
+  } else {
+    raw.recurrence = { value: null, clock: (raw.createdAt as FieldVersion<string>).clock };
   }
   assertField(raw.parentId);
   if (raw.parentId.value !== null) assertId(raw.parentId.value);
@@ -300,6 +312,7 @@ export function mergeRecords(
       tags: pickField(a.tags, b.tags),
       dueDate: pickField(a.dueDate, b.dueDate),
       endDate: pickField(a.endDate, b.endDate),
+      recurrence: pickField(a.recurrence, b.recurrence),
       parentId: pickField(a.parentId, b.parentId),
       order: pickField(a.order, b.order),
       work: pickField(a.work, b.work),
@@ -429,6 +442,7 @@ export function materializeRecords(
       tags: parentId === null ? [...record.tags.value] : [],
       dueDate: record.dueDate.value,
       endDate: record.endDate.value,
+      recurrence: normalizeRecurrence(record.recurrence.value),
       parentId,
       status,
       completedAt,
@@ -477,6 +491,7 @@ function taskFields(task: Task): Omit<TaskRecord, 'deleted'> {
     tags: { value: [...task.tags], clock: { wallMs: 0, counter: 0, deviceId: '' } },
     dueDate: { value: task.dueDate, clock: { wallMs: 0, counter: 0, deviceId: '' } },
     endDate: { value: task.endDate, clock: { wallMs: 0, counter: 0, deviceId: '' } },
+    recurrence: { value: task.recurrence, clock: { wallMs: 0, counter: 0, deviceId: '' } },
     parentId: { value: task.parentId, clock: { wallMs: 0, counter: 0, deviceId: '' } },
     order: { value: task.order, clock: { wallMs: 0, counter: 0, deviceId: '' } },
     work: {
@@ -495,6 +510,7 @@ export function recordFromTask(task: Task, clock: Clock): TaskRecord {
     tags: { value: fields.tags.value, clock },
     dueDate: { value: fields.dueDate.value, clock },
     endDate: { value: fields.endDate.value, clock },
+    recurrence: { value: fields.recurrence.value, clock },
     parentId: { value: fields.parentId.value, clock },
     order: { value: fields.order.value, clock },
     work: { value: fields.work.value, clock },

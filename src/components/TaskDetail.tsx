@@ -1,14 +1,27 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
-import { CalendarDays, ChevronRight, ListTree, Plus, Tag as TagIcon, Trash2, X } from 'lucide-react';
+import {
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ListTree,
+  Plus,
+  Repeat,
+  Tag as TagIcon,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { formatDateRangeLabel, isValidDateString } from '../lib/dates';
 import { getDirectChildren, getTaskDepth } from '../lib/hierarchy';
+import { RECURRENCE_LABELS, normalizeRecurrence } from '../lib/recurrence';
 import { useTasks } from '../lib/store';
 import { parseTagInput } from '../lib/tags';
-import type { Task } from '../types';
+import { RECURRENCE_OPTIONS, type Recurrence, type Task } from '../types';
 import { DatePickerContent } from './DatePickerContent';
 import { TagPill } from './TagPill';
 import { useTaskContextMenu } from './TaskContextMenu';
@@ -118,6 +131,9 @@ export function TaskDetail({
   const [description, setDescription] = useState(task.description);
   const [dueDate, setDueDate] = useState(task.dueDate ?? '');
   const [endDate, setEndDate] = useState(task.endDate ?? '');
+  const [recurrence, setRecurrence] = useState<Recurrence | null>(
+    normalizeRecurrence(task.recurrence),
+  );
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [tagInput, setTagInput] = useState(task.tags.map((tag) => `#${tag}`).join(' '));
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
@@ -239,6 +255,7 @@ export function TaskDetail({
       ...(isSubtask ? {} : { tags: tagResult.tags }),
       dueDate: nextDueDate,
       endDate: nextEndDate,
+      recurrence,
     });
 
     if (!updated) {
@@ -428,6 +445,87 @@ export function TaskDetail({
                 </div>
                 <p className="mt-1.5 text-xs leading-5 text-faint">
                   Pick a start date, then pick an end date to create a range.
+                </p>
+              </div>
+
+              <div>
+                <span className="field-label">Repeat</span>
+                <DropdownMenu.Root modal={false}>
+                  <DropdownMenu.Trigger asChild>
+                    <button
+                      type="button"
+                      id="detail-repeat"
+                      data-testid="detail-repeat-trigger"
+                      aria-label={
+                        recurrence
+                          ? `Repeat: ${RECURRENCE_LABELS[recurrence]}. Change repeat`
+                          : 'Does not repeat. Set repeat'
+                      }
+                      className={cn(
+                        'text-field flex w-full items-center gap-2 text-left',
+                        recurrence ? 'text-ink' : 'text-faint',
+                      )}
+                    >
+                      <Repeat
+                        size={15}
+                        className={cn('shrink-0', recurrence ? 'text-accent' : 'text-faint')}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {recurrence ? RECURRENCE_LABELS[recurrence] : 'Does not repeat'}
+                      </span>
+                      <ChevronDown size={14} className="shrink-0 text-faint" aria-hidden="true" />
+                    </button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                      className="menu-content"
+                      align="start"
+                      sideOffset={4}
+                      collisionPadding={12}
+                      style={{ width: 'var(--radix-dropdown-menu-trigger-width)' }}
+                    >
+                      <DropdownMenu.RadioGroup
+                        value={recurrence ?? 'none'}
+                        onValueChange={(value) => {
+                          const next = value === 'none' ? null : normalizeRecurrence(value);
+                          setRecurrence(next);
+                          if (next !== null && !hasValidDueDate) setDueDate(today);
+                        }}
+                      >
+                        <DropdownMenu.RadioItem
+                          value="none"
+                          className="menu-item"
+                          data-testid="repeat-option-none"
+                        >
+                          <X size={15} className="text-muted" aria-hidden="true" />
+                          <span className="flex-1">Does not repeat</span>
+                          <DropdownMenu.ItemIndicator>
+                            <Check size={14} className="text-accent" aria-hidden="true" />
+                          </DropdownMenu.ItemIndicator>
+                        </DropdownMenu.RadioItem>
+                        <DropdownMenu.Separator className="menu-separator" />
+                        {RECURRENCE_OPTIONS.map((option) => (
+                          <DropdownMenu.RadioItem
+                            key={option}
+                            value={option}
+                            className="menu-item"
+                            data-testid={`repeat-option-${option}`}
+                          >
+                            <Repeat size={15} className="text-muted" aria-hidden="true" />
+                            <span className="flex-1">{RECURRENCE_LABELS[option]}</span>
+                            <DropdownMenu.ItemIndicator>
+                              <Check size={14} className="text-accent" aria-hidden="true" />
+                            </DropdownMenu.ItemIndicator>
+                          </DropdownMenu.RadioItem>
+                        ))}
+                      </DropdownMenu.RadioGroup>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+                <p className="mt-1.5 text-xs leading-5 text-faint">
+                  Repeating tasks move to their next date when completed. The schedule applies to
+                  this task only.
                 </p>
               </div>
 

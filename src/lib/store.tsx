@@ -10,9 +10,10 @@ import {
 } from 'react';
 import { appDataSchema } from './backup';
 import { BROADCAST_CHANNEL, LIMITS, MAX_SUBTASK_DEPTH } from './constants';
-import { addDays, daysBetween, isValidDateString } from './dates';
+import { addDays, daysBetween, isValidDateString, todayString } from './dates';
 import { canMoveTask, getSubtreeIds, getSubtreeTasks, getTaskDepth } from './hierarchy';
 import { createId } from './ids';
+import { nextRecurrenceDate, normalizeRecurrence } from './recurrence';
 import { sanitizeData } from './selectors';
 import { createIndexedDbStorage, type StorageAdapter } from './storage';
 import { normalizeTagName, TAG_COLOR_COUNT } from './tags';
@@ -346,6 +347,7 @@ export function TaskProvider({
         parentId: null,
         status: 'todo',
         completedAt: null,
+        recurrence: normalizeRecurrence(draft.recurrence),
         createdAt: now,
         updatedAt: now,
         order,
@@ -383,6 +385,7 @@ export function TaskProvider({
         parentId,
         status: 'todo',
         completedAt: null,
+        recurrence: null,
         createdAt: now,
         updatedAt: now,
         order,
@@ -417,6 +420,10 @@ export function TaskProvider({
             ? patch.endDate
             : null
           : existing.endDate;
+      const recurrence =
+        patch.recurrence !== undefined
+          ? normalizeRecurrence(patch.recurrence)
+          : existing.recurrence;
       const updated: Task = {
         ...existing,
         title: nextTitle,
@@ -432,6 +439,7 @@ export function TaskProvider({
             : existing.tags,
         dueDate,
         endDate: normalizeEndDate(dueDate, rawEndDate),
+        recurrence,
         updatedAt: now,
       };
 
@@ -454,6 +462,40 @@ export function TaskProvider({
       const now = new Date().toISOString();
       const wasDone = existing.status === 'done';
       let updatedTask: Task | null = null;
+
+      // Completing a recurring task rolls it forward to its next occurrence instead of
+      // finishing it permanently. Its subtasks reset so the next cycle starts clean.
+      if (status === 'done' && existing.recurrence !== null && !wasDone) {
+        const today = todayString();
+        const nextDueDate = nextRecurrenceDate(existing.recurrence, existing.dueDate, today);
+        const nextEndDate =
+          existing.endDate !== null && existing.dueDate !== null
+            ? addDays(nextDueDate, Math.max(0, daysBetween(existing.dueDate, existing.endDate)))
+            : null;
+        mutate((prev) => {
+          const subtreeIds = getSubtreeIds(prev.tasks, id);
+          const tasks = prev.tasks.map((task) => {
+            if (task.id === id) {
+              updatedTask = {
+                ...task,
+                status: 'todo',
+                completedAt: null,
+                dueDate: nextDueDate,
+                endDate: nextEndDate,
+                updatedAt: now,
+              };
+              return updatedTask;
+            }
+            if (subtreeIds.has(task.id)) {
+              if (task.status === 'todo' && task.completedAt === null) return task;
+              return { ...task, status: 'todo' as const, completedAt: null, updatedAt: now };
+            }
+            return task;
+          });
+          return { ...prev, tasks };
+        });
+        return updatedTask;
+      }
 
       // Entering "done" cascades completion through every descendant; leaving "done"
       // resets all descendants to To do. Moving between todo and doing leaves them alone.
@@ -508,6 +550,8 @@ export function TaskProvider({
             ...task,
             status: original.status,
             completedAt: original.completedAt,
+            dueDate: original.dueDate,
+            endDate: original.endDate,
             updatedAt: now,
           };
         }),

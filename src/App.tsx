@@ -37,7 +37,7 @@ import { TaskDetail } from './components/TaskDetail';
 import { AddTaskTrigger, TaskViewContent, ViewHeader } from './components/TaskViews';
 import { backupFilename, createBackup, parseBackupFile } from './lib/backup';
 import { LIMITS } from './lib/constants';
-import { formatWeekdayDate, startOfMonth } from './lib/dates';
+import { formatDueLabel, formatWeekdayDate, startOfMonth } from './lib/dates';
 import { downloadFile } from './lib/download';
 import { parseHash, viewToHash } from './lib/router';
 import { cyclePrimaryView, useSwipeActions } from './lib/swipe';
@@ -252,6 +252,21 @@ export default function App() {
       const updated = setTaskStatus(task.id, nextStatus);
 
       if (nextStatus === 'done' && updated) {
+        if (updated.recurrence && updated.status !== 'done') {
+          const nextLabel = updated.dueDate
+            ? formatDueLabel(updated.dueDate, today)
+            : 'its next date';
+          toast({
+            message: `Recurring task moved to ${nextLabel}`,
+            action: {
+              label: 'Undo',
+              onClick: () => {
+                restoreTaskStatuses(snapshot);
+              },
+            },
+          });
+          return;
+        }
         const isSubtask = task.parentId !== null;
         const hasSubtasks = snapshot.length > 1;
         const message = hasSubtasks
@@ -271,7 +286,7 @@ export default function App() {
         });
       }
     },
-    [data.tasks, restoreTaskStatuses, setTaskStatus, toast],
+    [data.tasks, restoreTaskStatuses, setTaskStatus, toast, today],
   );
 
   const deleteTaskWithUndo = useCallback(

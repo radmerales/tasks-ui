@@ -28,6 +28,7 @@ function task(id: string, overrides: Partial<Task> = {}): Task {
     parentId: null,
     status: 'todo',
     completedAt: null,
+    recurrence: null,
     createdAt: NOW,
     updatedAt: NOW,
     order: 0,

@@ -758,6 +758,7 @@ export function CalendarView({
           parentId: null,
           status: 'todo',
           completedAt: null,
+          recurrence: null,
           createdAt: now,
           updatedAt: now,
           order: Number.MAX_SAFE_INTEGER,

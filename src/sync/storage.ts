@@ -52,6 +52,13 @@ export async function loadSyncState(userId: string): Promise<PersistedSyncState 
   if (!state) return null;
   if (state.ownerUserId !== userId) return null;
   if (!('tagColors' in state)) state.tagColors = null;
+  // Records persisted before recurring tasks existed lack the recurrence field.
+  const records = state.records as Record<string, TaskRecord> | undefined;
+  for (const record of Object.values(records ?? {})) {
+    if (!record.recurrence) {
+      record.recurrence = { value: null, clock: record.createdAt.clock };
+    }
+  }
   return state;
 }
 
