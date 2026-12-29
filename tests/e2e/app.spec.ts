@@ -1982,6 +1982,7 @@ test.describe('Tasks UI', () => {
     await page.getByTestId('nav-calendar').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Calendar' })).toBeVisible();
     await expect(page).toHaveURL(/#\/calendar$/);
+    await expect(page.getByTestId('add-task-trigger')).toHaveCount(0);
 
     const today = formatLocalDate(new Date());
     const heading = page.getByTestId('calendar-month-heading');
@@ -2050,6 +2051,7 @@ test.describe('Tasks UI', () => {
       `[data-testid="calendar-cell"][data-date="${tomorrow}"]`,
     );
     await expect(tomorrowCell).toBeVisible();
+    await tomorrowCell.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     await chip.dragTo(tomorrowCell);
     await expect(
       page.locator(

@@ -40,7 +40,7 @@ import {
 } from './components/TaskViews';
 import { backupFilename, createBackup, parseBackupFile } from './lib/backup';
 import { LIMITS } from './lib/constants';
-import { formatWeekdayDate } from './lib/dates';
+import { formatWeekdayDate, startOfMonth } from './lib/dates';
 import { downloadFile } from './lib/download';
 import { parseHash, viewToHash } from './lib/router';
 import { cyclePrimaryView, useSwipeActions } from './lib/swipe';
@@ -92,6 +92,7 @@ export default function App() {
   const today = useToday();
 
   const [view, setView] = useState<View>(() => parseHash(window.location.hash));
+  const [calendarMonth, setCalendarMonth] = useState(() => startOfMonth(today));
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddFocusToken, setQuickAddFocusToken] = useState(0);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
@@ -656,7 +657,13 @@ export default function App() {
                 : 'mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10'
             }
           >
-            <ViewHeader data={data} view={view} today={today} />
+            <ViewHeader
+              data={data}
+              view={view}
+              today={today}
+              calendarMonth={calendarMonth}
+              onCalendarMonthChange={setCalendarMonth}
+            />
 
             {quickAddOpen && view.kind !== 'completed' ? (
               <QuickAdd
@@ -666,7 +673,7 @@ export default function App() {
                 onClose={() => setQuickAddOpen(false)}
                 onCreated={handleQuickAddCreated}
               />
-            ) : view.kind !== 'completed' ? (
+            ) : view.kind !== 'completed' && view.kind !== 'calendar' ? (
               <AddTaskTrigger onClick={openQuickAdd} />
             ) : null}
 
@@ -674,6 +681,8 @@ export default function App() {
               data={data}
               view={view}
               today={today}
+              calendarMonth={calendarMonth}
+              onCalendarMonthChange={setCalendarMonth}
               onOpenTask={handleOpenTask}
               onAddSubtask={handleAddSubtask}
               onToggleTask={handleToggleTask}

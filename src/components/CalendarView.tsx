@@ -1,4 +1,4 @@
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { CalendarDays, Check, Plus, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
   useCallback,
@@ -13,11 +13,9 @@ import {
 import { cn } from '../lib/cn';
 import {
   addDays,
-  addMonths,
   daysBetween,
   formatDayNumber,
   formatFullDate,
-  formatMonthYear,
   formatWeekdayDate,
   getMonthGridDates,
   startOfMonth,
@@ -46,6 +44,8 @@ const BAR_HEIGHT = 22;
 interface CalendarViewProps {
   data: AppData;
   today: string;
+  monthCursor: string;
+  onMonthChange: (month: string) => void;
   onOpenTask: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task, reverse?: boolean) => void;
@@ -674,6 +674,8 @@ function CalendarQuickAdd({
 export function CalendarView({
   data,
   today,
+  monthCursor,
+  onMonthChange,
   onOpenTask,
   onAddSubtask,
   onToggleTask,
@@ -683,7 +685,6 @@ export function CalendarView({
 }: CalendarViewProps) {
   const { updateTask, addTask } = useTasks();
   const cellContextMenu = useContextMenu();
-  const [monthCursor, setMonthCursor] = useState(() => startOfMonth(today));
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<CalendarDropTarget>(null);
   const [resizePreview, setResizePreview] = useState<ResizePreview | null>(null);
@@ -1075,44 +1076,6 @@ export function CalendarView({
 
   return (
     <section aria-label="Calendar" data-testid="calendar-view">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setMonthCursor((month) => addMonths(month, -1))}
-            aria-label="Previous month"
-            data-testid="calendar-prev-month"
-            className="icon-btn h-8 w-8 rounded-lg border border-line bg-canvas text-muted hover:border-line-strong hover:bg-hover hover:text-ink"
-          >
-            <ChevronLeft size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setMonthCursor((month) => addMonths(month, 1))}
-            aria-label="Next month"
-            data-testid="calendar-next-month"
-            className="icon-btn h-8 w-8 rounded-lg border border-line bg-canvas text-muted hover:border-line-strong hover:bg-hover hover:text-ink"
-          >
-            <ChevronRight size={16} aria-hidden="true" />
-          </button>
-          <h2
-            aria-live="polite"
-            data-testid="calendar-month-heading"
-            className="ml-1 min-w-[140px] text-[15px] font-semibold tracking-[-0.01em] text-ink"
-          >
-            {formatMonthYear(monthCursor)}
-          </h2>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMonthCursor(startOfMonth(today))}
-          data-testid="calendar-today-button"
-          className="btn btn-secondary h-8 px-3 text-xs"
-        >
-          Today
-        </button>
-      </div>
-
       <div className="calendar-scroll overflow-x-auto pb-2">
         <div className="calendar-shell min-w-[720px] overflow-hidden rounded-xl border border-line bg-canvas shadow-soft">
           <div className="grid grid-cols-7 border-b border-line bg-sidebar/60">
@@ -1179,7 +1142,7 @@ export function CalendarView({
                                 disabled: monthKey === today.slice(0, 7),
                                 onSelect: () => {
                                   setQuickAddAnchor(null);
-                                  setMonthCursor(startOfMonth(today));
+                                  onMonthChange(startOfMonth(today));
                                 },
                               },
                             ];

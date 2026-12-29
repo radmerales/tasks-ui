@@ -2,6 +2,8 @@ import {
   Calendar,
   CalendarDays,
   CalendarRange,
+  ChevronLeft,
+  ChevronRight,
   CircleCheck,
   Inbox,
   ListChecks,
@@ -11,9 +13,12 @@ import {
 import { useCallback, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import {
+  addMonths,
   formatHeaderDate,
+  formatMonthYear,
   formatUpcomingHeading,
   formatWeekdayDate,
+  startOfMonth,
 } from '../lib/dates';
 import {
   getTasksForView,
@@ -30,6 +35,8 @@ interface ViewHeaderProps {
   data: AppData;
   view: View;
   today: string;
+  calendarMonth?: string;
+  onCalendarMonthChange?: (month: string) => void;
 }
 
 interface ViewInfo {
@@ -104,11 +111,24 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
   }
 }
 
-export function ViewHeader({ data, view, today }: ViewHeaderProps) {
+export function ViewHeader({
+  data,
+  view,
+  today,
+  calendarMonth,
+  onCalendarMonthChange,
+}: ViewHeaderProps) {
   const info = describeView(data, view, today);
+  const showCalendarControls =
+    view.kind === 'calendar' && calendarMonth !== undefined && onCalendarMonthChange;
 
   return (
-    <header className="mb-5 flex items-end justify-between gap-4 md:mb-6">
+    <header
+      className={cn(
+        'mb-5 flex items-end justify-between gap-4 md:mb-6',
+        showCalendarControls && 'flex-wrap gap-y-2',
+      )}
+    >
       <div className="min-w-0">
         <div className="flex items-center gap-2.5">
           <span className="hidden text-muted sm:inline-flex" aria-hidden="true">
@@ -122,9 +142,51 @@ export function ViewHeader({ data, view, today }: ViewHeaderProps) {
           {info.subtitle}
         </p>
       </div>
-      <p className="hidden shrink-0 pb-1 text-[13px] font-medium text-faint sm:block">
-        {formatHeaderDate(today)}
-      </p>
+
+      {showCalendarControls ? (
+        <div
+          className="flex flex-wrap items-center gap-1.5 pb-0.5"
+          data-testid="calendar-toolbar"
+        >
+          <button
+            type="button"
+            onClick={() => onCalendarMonthChange(addMonths(calendarMonth, -1))}
+            aria-label="Previous month"
+            data-testid="calendar-prev-month"
+            className="icon-btn h-8 w-8 rounded-lg border border-line bg-canvas text-muted hover:border-line-strong hover:bg-hover hover:text-ink"
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onCalendarMonthChange(addMonths(calendarMonth, 1))}
+            aria-label="Next month"
+            data-testid="calendar-next-month"
+            className="icon-btn h-8 w-8 rounded-lg border border-line bg-canvas text-muted hover:border-line-strong hover:bg-hover hover:text-ink"
+          >
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+          <h2
+            aria-live="polite"
+            data-testid="calendar-month-heading"
+            className="mx-1 min-w-[132px] text-[15px] font-semibold tracking-[-0.01em] text-ink"
+          >
+            {formatMonthYear(calendarMonth)}
+          </h2>
+          <button
+            type="button"
+            onClick={() => onCalendarMonthChange(startOfMonth(today))}
+            data-testid="calendar-today-button"
+            className="btn btn-secondary h-8 px-3 text-xs"
+          >
+            Today
+          </button>
+        </div>
+      ) : (
+        <p className="hidden shrink-0 pb-1 text-[13px] font-medium text-faint sm:block">
+          {formatHeaderDate(today)}
+        </p>
+      )}
     </header>
   );
 }
@@ -248,6 +310,7 @@ interface TaskViewContentProps {
   data: AppData;
   view: View;
   today: string;
+  calendarMonth: string;
   onOpenTask: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task, reverse?: boolean) => void;
@@ -262,12 +325,14 @@ interface TaskViewContentProps {
     targetId?: string | null,
     position?: TaskDropPosition,
   ) => void;
+  onCalendarMonthChange: (month: string) => void;
 }
 
 export function TaskViewContent({
   data,
   view,
   today,
+  calendarMonth,
   onOpenTask,
   onAddSubtask,
   onToggleTask,
@@ -277,6 +342,7 @@ export function TaskViewContent({
   onOpenQuickAdd,
   onMoveTask,
   onMoveTaskToDate,
+  onCalendarMonthChange,
 }: TaskViewContentProps) {
   const tasks = getTasksForView(data, view, today);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -321,6 +387,8 @@ export function TaskViewContent({
       <CalendarView
         data={data}
         today={today}
+        monthCursor={calendarMonth}
+        onMonthChange={onCalendarMonthChange}
         onOpenTask={onOpenTask}
         onAddSubtask={onAddSubtask}
         onToggleTask={onToggleTask}
