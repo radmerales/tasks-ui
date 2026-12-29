@@ -4,7 +4,7 @@ import { CalendarDays, ChevronRight, ListTree, Plus, Tag as TagIcon, Trash2, X }
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
-import { formatDueLabel, isValidDateString } from '../lib/dates';
+import { formatDateRangeLabel, isValidDateString } from '../lib/dates';
 import { getDirectChildren, getTaskDepth } from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
 import { parseTagInput } from '../lib/tags';
@@ -118,6 +118,7 @@ export function TaskDetail({
   const [description, setDescription] = useState(task.description);
   const [dueDate, setDueDate] = useState(task.dueDate ?? '');
   const [endDate, setEndDate] = useState(task.endDate ?? '');
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [tagInput, setTagInput] = useState(task.tags.map((tag) => `#${tag}`).join(' '));
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
@@ -125,7 +126,6 @@ export function TaskDetail({
   const [subtaskError, setSubtaskError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const dueTriggerRef = useRef<HTMLButtonElement>(null);
-  const endTriggerRef = useRef<HTMLButtonElement>(null);
   const newSubtaskRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -133,6 +133,10 @@ export function TaskDetail({
   const hasValidDueDate = isValidDateString(dueDate);
   const hasValidEndDate = isValidDateString(endDate);
   const dialogTitle = isSubtask ? 'Subtask details' : 'Task details';
+  const dateLabel =
+    hasValidDueDate && dueDate
+      ? formatDateRangeLabel(dueDate, hasValidEndDate ? endDate : null, today)
+      : '';
 
   useEffect(() => {
     if (initialFocus === 'subtask' && canAddNested) {
@@ -273,8 +277,8 @@ export function TaskDetail({
           </div>
           <Dialog.Description id="task-detail-description" className="sr-only">
             {isSubtask
-              ? 'Edit the title, description, due and end dates, and nested subtasks for this subtask.'
-              : 'Edit the title, description, due and end dates, tags, and subtasks for this task.'}
+              ? 'Edit the title, description, due dates, and nested subtasks for this subtask.'
+              : 'Edit the title, description, due dates, tags, and subtasks for this task.'}
           </Dialog.Description>
 
           <form
@@ -359,115 +363,72 @@ export function TaskDetail({
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="detail-due" className="field-label">
-                    Due date
-                  </label>
-                  <div className="relative">
-                    <Popover.Root>
-                      <Popover.Trigger asChild>
-                        <button
-                          ref={dueTriggerRef}
-                          id="detail-due"
-                          type="button"
-                          className={cn(
-                            'text-field date-field flex w-full items-center gap-2 pr-10 text-left',
-                            !dueDate && 'text-faint',
-                          )}
-                        >
-                          <CalendarDays
-                            size={15}
-                            className="shrink-0 text-faint"
-                            aria-hidden="true"
-                          />
-                          <span className={cn('min-w-0 truncate', dueDate && 'text-ink')}>
-                            {dueDate ? formatDueLabel(dueDate, today) : 'Set a due date'}
-                          </span>
-                        </button>
-                      </Popover.Trigger>
-                      <DatePickerContent
-                        value={dueDate || null}
-                        today={today}
-                        onChange={(next) => {
-                          const value = next ?? '';
-                          setDueDate(value);
-                          if (!value) setEndDate('');
-                        }}
-                      />
-                    </Popover.Root>
-                    {dueDate && (
+              <div>
+                <label htmlFor="detail-due" className="field-label">
+                  Due date
+                </label>
+                <div className="relative">
+                  <Popover.Root open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+                    <Popover.Trigger asChild>
                       <button
+                        ref={dueTriggerRef}
+                        id="detail-due"
                         type="button"
-                        onClick={() => {
-                          setDueDate('');
-                          setEndDate('');
-                          dueTriggerRef.current?.focus();
-                        }}
-                        className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
-                        aria-label="Clear due date"
-                        title="Clear due date"
-                        data-testid="clear-due-date"
+                        className={cn(
+                          'text-field date-field flex w-full items-center gap-2 pr-10 text-left',
+                          !dateLabel && 'text-faint',
+                        )}
                       >
-                        <X size={14} strokeWidth={2.2} aria-hidden="true" />
+                        <CalendarDays
+                          size={15}
+                          className="shrink-0 text-faint"
+                          aria-hidden="true"
+                        />
+                        <span className={cn('min-w-0 truncate', dateLabel && 'text-ink')}>
+                          {dateLabel || 'Set a due date'}
+                        </span>
                       </button>
-                    )}
-                  </div>
+                    </Popover.Trigger>
+                    <DatePickerContent
+                      key={datePickerOpen ? 'date-picker-open' : 'date-picker-closed'}
+                      value={hasValidDueDate ? dueDate : null}
+                      endValue={hasValidEndDate ? endDate : null}
+                      today={today}
+                      onRangeChange={(start, end) => {
+                        const nextStart = start && isValidDateString(start) ? start : '';
+                        const nextEnd =
+                          nextStart &&
+                          end &&
+                          isValidDateString(end) &&
+                          end > nextStart
+                            ? end
+                            : '';
+                        setDueDate(nextStart);
+                        setEndDate(nextEnd);
+                      }}
+                      onCloseAfterSelect={() => setDatePickerOpen(false)}
+                    />
+                  </Popover.Root>
+                  {dueDate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDueDate('');
+                        setEndDate('');
+                        dueTriggerRef.current?.focus();
+                      }}
+                      className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
+                      aria-label="Clear dates"
+                      title="Clear dates"
+                      data-testid="clear-due-date"
+                    >
+                      <X size={14} strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
-
-                <div>
-                  <label htmlFor="detail-end" className="field-label">
-                    End date
-                  </label>
-                  <div className="relative">
-                    <Popover.Root>
-                      <Popover.Trigger asChild>
-                        <button
-                          ref={endTriggerRef}
-                          id="detail-end"
-                          type="button"
-                          className={cn(
-                            'text-field date-field flex w-full items-center gap-2 pr-10 text-left',
-                            !endDate && 'text-faint',
-                          )}
-                        >
-                          <CalendarDays
-                            size={15}
-                            className="shrink-0 text-faint"
-                            aria-hidden="true"
-                          />
-                          <span className={cn('min-w-0 truncate', endDate && 'text-ink')}>
-                            {endDate ? formatDueLabel(endDate, today) : 'Set an end date'}
-                          </span>
-                        </button>
-                      </Popover.Trigger>
-                      <DatePickerContent
-                        value={endDate || null}
-                        today={today}
-                        onChange={(next) => {
-                          const value = next ?? '';
-                          setEndDate(value);
-                          if (value && !hasValidDueDate) setDueDate(value);
-                        }}
-                      />
-                    </Popover.Root>
-                    {endDate && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEndDate('');
-                          endTriggerRef.current?.focus();
-                        }}
-                        className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink focus-visible:bg-hover"
-                        aria-label="Clear end date"
-                        title="Clear end date"
-                        data-testid="clear-end-date"
-                      >
-                        <X size={14} strokeWidth={2.2} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
+                <p className="mt-1.5 text-xs leading-5 text-faint">
+                  Pick a start date, then pick an end date to create a range.
+                </p>
               </div>
 
               {!isSubtask && (

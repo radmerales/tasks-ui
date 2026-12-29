@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { DB_NAME, DB_VERSION, STORAGE_KEY, STORE_NAME } from '../../src/lib/constants';
-import { addDays, formatDateRangeLabel, formatLocalDate, formatWeekdayDate } from '../../src/lib/dates';
+import { addDays, formatDateRangeLabel, formatFullDate, formatLocalDate, formatWeekdayDate } from '../../src/lib/dates';
 import { createSampleData } from '../../src/lib/sample-data';
 import { tagColorIndex } from '../../src/lib/tags';
 
@@ -860,7 +860,8 @@ test.describe('Tasks UI', () => {
 
     // The only clear control is an X button positioned inside the due date field.
     const dueInput = dialog.getByLabel('Due date', { exact: true });
-    const clearDue = dialog.getByRole('button', { name: 'Clear due date' });
+    const clearDue = dialog.getByRole('button', { name: 'Clear dates' });
+    await expect(dialog.getByLabel('End date', { exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Clear', exact: true })).toHaveCount(0);
     await expect(clearDue).toBeVisible();
     const dueBox = await dueInput.boundingBox();
@@ -917,6 +918,13 @@ test.describe('Tasks UI', () => {
     await expect(popover).toBeVisible();
     await expect(dialog).toBeVisible();
 
+    // First click selects the start date; the picker stays open for the end date.
+    await popover.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+    await expect(popover).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await expect(popover.getByTestId('date-range-hint')).toContainText('Select the end date');
+
+    // Clicking the same date again completes a single-day selection and closes the picker.
     await popover.getByRole('button', { name: 'Tomorrow', exact: true }).click();
     await expect(popover).toBeHidden();
     await expect(dialog).toBeVisible();
@@ -926,6 +934,47 @@ test.describe('Tasks UI', () => {
     await expect(dialog).toHaveCount(0);
     const row = page.getByTestId('task-row').filter({ hasText: 'Plan calendar picker' });
     await expect(row.getByTestId('task-due-date')).toHaveText('Tomorrow');
+  });
+
+  test('task details date picker selects start and end dates with a connected range', async ({
+    page,
+  }) => {
+    await openFresh(page);
+    await page.keyboard.press('t');
+    await page.getByLabel('Task title').fill('Plan range');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Plan range', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Task details' });
+    const dueTrigger = dialog.getByLabel('Due date', { exact: true });
+    await dueTrigger.click();
+
+    const popover = page.locator('[data-radix-popper-content-wrapper]');
+    await expect(popover).toBeVisible();
+    const today = formatLocalDate(new Date());
+    const start = addDays(today, 1);
+    const end = addDays(today, 4);
+    const startButton = popover.getByRole('button', { name: formatFullDate(start) });
+    const endButton = popover.getByRole('button', { name: formatFullDate(end) });
+    await startButton.click();
+    await expect(popover).toBeVisible();
+    await endButton.hover();
+    // The calendar shows a connected range band between the two selected dots.
+    const inBetween = addDays(today, 2);
+    const middleButton = popover.getByRole('button', { name: formatFullDate(inBetween) });
+    await expect(middleButton.locator('..')).toHaveClass(/bg-accent-soft/);
+    await expect(startButton).toHaveAttribute('aria-pressed', 'true');
+    await endButton.click();
+    await expect(popover).toBeHidden();
+    await expect(dueTrigger).toContainText(formatDateRangeLabel(start, end, today));
+
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog).toHaveCount(0);
+    const row = page.getByTestId('task-row').filter({ hasText: 'Plan range' });
+    await expect(row.getByTestId('task-due-date')).toHaveText(
+      formatDateRangeLabel(start, end, today),
+    );
   });
 
   test('tags nest with / and nested tags in the sidebar can be collapsed', async ({ page }) => {
@@ -2091,12 +2140,16 @@ test.describe('Tasks UI', () => {
     const dueDate = addDays(today, 1);
     const initialEndDate = addDays(today, 7);
 
-    // Set an end date from task details and check the normal task-row preview.
+    // Select a start and end date from the single date field and check the task-row preview.
     await page.getByRole('button', { name: 'Buy groceries', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Task details' });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel('End date', { exact: true }).click();
-    await page.getByRole('button', { name: 'Next week', exact: true }).click();
+    await expect(dialog.getByLabel('End date', { exact: true })).toHaveCount(0);
+    await dialog.getByLabel('Due date', { exact: true }).click();
+    const datePopover = page.locator('[data-radix-popper-content-wrapper]');
+    await datePopover.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+    await datePopover.getByRole('button', { name: 'Next week', exact: true }).click();
+    await expect(datePopover).toBeHidden();
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await expect(dialog).toHaveCount(0);
 

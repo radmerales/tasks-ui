@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { cn } from '../lib/cn';
 import {
   addDays,
@@ -12,8 +12,14 @@ import {
 
 interface DatePickerContentProps {
   value: string | null;
+  /** Optional end of a selected range; enables range selection when onRangeChange is set. */
+  endValue?: string | null;
   today: string;
-  onChange: (value: string | null) => void;
+  onChange?: (value: string | null) => void;
+  /** Range mode: first click picks the start date, second click picks the end date. */
+  onRangeChange?: (start: string | null, end: string | null) => void;
+  /** Called once a complete range is chosen (or cleared), so controlled popovers can close. */
+  onCloseAfterSelect?: () => void;
   /** Marks the content so quick add treats clicks inside it as inside the panel. */
   quickAdd?: boolean;
 }
@@ -37,22 +43,82 @@ function calendarCells(monthStart: string): string[] {
   return Array.from({ length: total }, (_, index) => addDays(start, index));
 }
 
-/** Native-looking calendar pop-up content shared by quick add and task rows. */
+/** Native-looking calendar pop-up content shared by quick add, task rows, and task details. */
 export function DatePickerContent({
   value,
+  endValue = null,
   today,
   onChange,
+  onRangeChange,
+  onCloseAfterSelect,
   quickAdd = false,
 }: DatePickerContentProps) {
+  const rangeMode = onRangeChange !== undefined;
   const [calendarMonth, setCalendarMonth] = useState(
     () => `${(value ?? today).slice(0, 7)}-01`,
   );
+  const [rangeStage, setRangeStage] = useState<'start' | 'end'>('start');
+  const [hoverDate, setHoverDate] = useState<string | null>(null);
+
+  const previewEnd = rangeMode
+    ? rangeStage === 'end'
+      ? (hoverDate ?? endValue ?? null)
+      : (endValue ?? null)
+    : null;
+
+  let orderedStart = value;
+  let orderedEnd = previewEnd;
+  if (orderedStart && orderedEnd && orderedStart > orderedEnd) {
+    [orderedStart, orderedEnd] = [orderedEnd, orderedStart];
+  }
+  const hasRange = Boolean(orderedStart && orderedEnd && orderedStart !== orderedEnd);
+
+  function handleSelectDate(date: string) {
+    if (!rangeMode) {
+      onChange?.(date);
+      return;
+    }
+    if (rangeStage === 'start') {
+      setRangeStage('end');
+      setHoverDate(null);
+      onRangeChange(date, null);
+      return;
+    }
+    setRangeStage('start');
+    setHoverDate(null);
+    if (value && date < value) {
+      onRangeChange(date, value);
+    } else if (value && date === value) {
+      onRangeChange(value, null);
+    } else {
+      onRangeChange(value, date);
+    }
+    onCloseAfterSelect?.();
+  }
+
+  function handleClear() {
+    if (rangeMode) {
+      setRangeStage('start');
+      setHoverDate(null);
+      onRangeChange(null, null);
+      onCloseAfterSelect?.();
+      return;
+    }
+    onChange?.(null);
+  }
+
+  const quickOptions = [
+    ['Today', today],
+    ['Tomorrow', addDays(today, 1)],
+    ['Next week', addDays(today, 7)],
+  ] as const;
 
   return (
     <Popover.Portal>
       <Popover.Content
         className="date-popover w-[296px]"
         data-quick-add-popover={quickAdd ? 'true' : undefined}
+        data-range-picker={rangeMode ? 'true' : undefined}
         sideOffset={6}
         align="start"
         collisionPadding={12}
@@ -62,29 +128,42 @@ export function DatePickerContent({
           event.stopPropagation();
         }}
       >
+        {rangeMode && (
+          <p
+            className="mb-2 text-[11px] leading-4 font-medium text-muted"
+            data-testid="date-range-hint"
+          >
+            {rangeStage === 'start'
+              ? 'Select a start date, then an end date.'
+              : 'Select the end date.'}
+          </p>
+        )}
+
         <div className="mb-2 grid grid-cols-3 gap-1.5">
-          {(
-            [
-              ['Today', today],
-              ['Tomorrow', addDays(today, 1)],
-              ['Next week', addDays(today, 7)],
-            ] as const
-          ).map(([label, date]) => (
-            <Popover.Close asChild key={label}>
+          {quickOptions.map(([label, date]) => {
+            const selected = value === date || (orderedEnd !== null && orderedEnd === date);
+            const button = (
               <button
                 type="button"
-                onClick={() => onChange(date)}
+                onClick={() => handleSelectDate(date)}
                 className={cn(
                   'rounded-md px-1.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors',
-                  value === date
+                  selected
                     ? 'bg-accent-soft text-accent'
                     : 'bg-hover/70 text-ink hover:bg-hover',
                 )}
               >
                 {label}
               </button>
-            </Popover.Close>
-          ))}
+            );
+            return rangeMode ? (
+              <Fragment key={label}>{button}</Fragment>
+            ) : (
+              <Popover.Close asChild key={label}>
+                {button}
+              </Popover.Close>
+            );
+          })}
         </div>
 
         <div className="date-calendar">
@@ -116,31 +195,73 @@ export function DatePickerContent({
               </span>
             ))}
           </div>
-          <div className="grid grid-cols-7 gap-y-0.5">
+          <div
+            className="grid grid-cols-7 gap-y-0.5"
+            onMouseLeave={() => {
+              if (rangeMode) setHoverDate(null);
+            }}
+          >
             {calendarCells(calendarMonth).map((date) => {
               const inMonth = date.slice(0, 7) === calendarMonth.slice(0, 7);
-              const selected = value === date;
+              const isStartEndpoint = orderedStart === date;
+              const isEndEndpoint = orderedEnd !== null && orderedEnd === date;
+              const isEndpoint = isStartEndpoint || isEndEndpoint;
+              const inRange =
+                orderedStart !== null &&
+                orderedEnd !== null &&
+                date > orderedStart &&
+                date < orderedEnd;
               const isToday = date === today;
-              return (
-                <Popover.Close asChild key={date}>
-                  <button
-                    type="button"
-                    onClick={() => onChange(date)}
-                    aria-label={formatFullDate(date)}
-                    aria-pressed={selected}
-                    className={cn(
-                      'mx-auto flex h-8 w-8 items-center justify-center rounded-full text-[12px] tabular-nums transition-colors',
-                      selected
-                        ? 'bg-accent font-semibold text-white'
+              const band =
+                hasRange &&
+                orderedStart !== null &&
+                orderedEnd !== null &&
+                date >= orderedStart &&
+                date <= orderedEnd;
+
+              const button = (
+                <button
+                  type="button"
+                  onClick={() => handleSelectDate(date)}
+                  onMouseEnter={
+                    rangeMode && rangeStage === 'end'
+                      ? () => setHoverDate(date)
+                      : undefined
+                  }
+                  aria-label={formatFullDate(date)}
+                  aria-pressed={isEndpoint}
+                  className={cn(
+                    'flex h-8 w-8 items-center justify-center rounded-full text-[12px] tabular-nums transition-colors',
+                    isEndpoint
+                      ? 'bg-accent font-semibold text-white'
+                      : inRange
+                        ? 'text-accent hover:bg-accent/15'
                         : inMonth
                           ? 'text-ink hover:bg-hover'
                           : 'text-faint/50 hover:bg-hover',
-                      !selected && isToday && 'font-semibold text-accent',
-                    )}
-                  >
-                    {Number(date.slice(8, 10))}
-                  </button>
-                </Popover.Close>
+                    !isEndpoint && !inRange && isToday && 'font-semibold text-accent',
+                  )}
+                >
+                  {Number(date.slice(8, 10))}
+                </button>
+              );
+
+              return (
+                <div
+                  key={date}
+                  className={cn(
+                    'flex h-8 items-center justify-center',
+                    band && 'bg-accent-soft',
+                    band && isStartEndpoint && 'rounded-l-full',
+                    band && isEndEndpoint && 'rounded-r-full',
+                  )}
+                >
+                  {rangeMode ? (
+                    button
+                  ) : (
+                    <Popover.Close asChild>{button}</Popover.Close>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -153,23 +274,42 @@ export function DatePickerContent({
             value={value ?? ''}
             onChange={(event) => {
               const next = event.target.value;
-              onChange(isValidDateString(next) ? next : null);
+              if (rangeMode) {
+                if (isValidDateString(next)) handleSelectDate(next);
+                else {
+                  onRangeChange(null, null);
+                  onCloseAfterSelect?.();
+                }
+                return;
+              }
+              onChange?.(isValidDateString(next) ? next : null);
             }}
             onClick={(event) => openNativeDatePicker(event.currentTarget)}
             className="text-field date-field px-2.5 py-1.5 text-[13px]"
           />
         </div>
         {value && (
-          <Popover.Close asChild>
+          rangeMode ? (
             <button
               type="button"
-              onClick={() => onChange(null)}
+              onClick={handleClear}
               className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               <X size={13} aria-hidden="true" />
-              Clear due date
+              Clear dates
             </button>
-          </Popover.Close>
+          ) : (
+            <Popover.Close asChild>
+              <button
+                type="button"
+                onClick={handleClear}
+                className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+              >
+                <X size={13} aria-hidden="true" />
+                Clear due date
+              </button>
+            </Popover.Close>
+          )
         )}
       </Popover.Content>
     </Popover.Portal>
