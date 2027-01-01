@@ -103,6 +103,13 @@ async function openDataMenu(page: import('@playwright/test').Page) {
   await page.getByTestId('data-menu-button').click();
 }
 
+async function expandNoDate(page: Page) {
+  const toggle = page.getByTestId('no-date-toggle');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 /** Advances a row from todo -> doing -> done (or doing -> done) for the task status control. */
 async function completeTask(row: Locator) {
   const status = row.getByTestId('task-status');
@@ -169,6 +176,7 @@ test.describe('Tasks UI', () => {
     ).toBeVisible();
 
     await page.getByTestId('nav-all').click();
+    await expandNoDate(page);
     await expect(page.getByTestId('task-row')).toHaveCount(2);
     const emailRow = page
       .getByTestId('task-row')
@@ -303,7 +311,7 @@ test.describe('Tasks UI', () => {
     await expect(editor.getByRole('button', { name: 'Remove tag #work' })).toBeVisible();
     await expect(input).toHaveValue('');
     await expect(input).toBeFocused();
-    await expect(page.getByTestId('task-row')).toHaveCount(9);
+    await expect(page.getByTestId('task-row')).toHaveCount(7);
 
     // Space ends suggestions, turns the typed hashtag into a pill, and adds a space so
     // the next word stays separated in the title.
@@ -320,6 +328,7 @@ test.describe('Tasks UI', () => {
 
     await page.keyboard.press('Enter');
     await expect(quickAdd).toBeVisible();
+    await expandNoDate(page);
     const createdRow = page.getByTestId('task-row').filter({ hasText: 'Prepare notes follow up' });
     await expect(createdRow).toBeVisible();
     await expect(
@@ -619,8 +628,9 @@ test.describe('Tasks UI', () => {
   test('seeded tasks, Today, All tasks date groups, completion with undo, and Completed view', async ({ page }) => {
     await openFresh(page);
     await loadSamples(page);
-    // All tasks shows every root task; sample tasks are all tagged, so Inbox is empty.
-    await expect(page.getByTestId('task-row')).toHaveCount(9);
+    // All tasks shows every root task; undated tasks start collapsed. Sample tasks are all tagged, so Inbox is empty.
+    await expect(page.getByTestId('task-row')).toHaveCount(7);
+    await expect(page.getByTestId('no-date-toggle')).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByTestId('view-subtitle')).toHaveText('9 tasks · 8 open');
     await expect(page.getByTestId('sidebar')).not.toContainText('Lists');
     await expect(page.getByTestId('add-list-button')).toHaveCount(0);
@@ -687,7 +697,7 @@ test.describe('Tasks UI', () => {
     await expect(page.getByTestId('nav-upcoming')).toHaveCount(0);
     await page.getByTestId('nav-all').click();
     await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
-    await expect(page.getByTestId('task-row')).toHaveCount(11);
+    await expect(page.getByTestId('task-row')).toHaveCount(8);
     const today = formatLocalDate(new Date());
     await expect(
       page.getByRole('heading', { name: formatWeekdayDate(addDays(today, -2)) }),
@@ -706,9 +716,11 @@ test.describe('Tasks UI', () => {
     await expect(demoRow.getByTestId('task-status')).toHaveAttribute('data-status', 'doing');
     await expect(demoRow.getByTestId('status-doing-fill')).toBeVisible();
 
-    // Undated tasks sit together at the bottom under a No date heading.
+    // Undated tasks sit together at the bottom under a collapsed No date heading.
     const noDateHeading = page.getByRole('heading', { name: 'No date' });
     await expect(noDateHeading).toBeVisible();
+    const noDateToggle = page.getByTestId('no-date-toggle');
+    await expect(noDateToggle).toHaveAttribute('aria-expanded', 'false');
     const lastDatedHeading = page.getByRole('heading', {
       name: formatWeekdayDate(addDays(today, 4)),
     });
@@ -716,8 +728,17 @@ test.describe('Tasks UI', () => {
     const lastDatedBox = await lastDatedHeading.boundingBox();
     expect(noDateBox && lastDatedBox && noDateBox.y > lastDatedBox.y).toBe(true);
     const undatedSection = page.locator('section[aria-label="Tasks with no date"]');
+    await expect(undatedSection.getByTestId('task-row')).toHaveCount(0);
+    await expect(undatedSection).not.toContainText('Check budget');
+
+    await expandNoDate(page);
+    await expect(page.getByTestId('task-row')).toHaveCount(11);
     await expect(undatedSection.getByTestId('task-row')).toHaveCount(3);
     await expect(undatedSection).toContainText('Check budget');
+
+    await noDateToggle.click();
+    await expect(noDateToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(undatedSection.getByTestId('task-row')).toHaveCount(0);
 
     // Complete two tasks (Review is already doing; Pay rent needs todo -> doing -> done).
     await page.getByTestId('nav-today').click();
@@ -871,7 +892,9 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Escape');
     await expect(datePopover).toBeHidden();
     await expect(dialog).toBeVisible();
-    await expect(dueTrigger).toContainText('Jun 15, 2027');
+    await expect(dueTrigger).toContainText(
+      formatDateRangeLabel('2027-06-15', null, formatLocalDate(new Date())),
+    );
 
     // Invalid tag errors block saving without closing the pop-up.
     await dialog.getByLabel('Tags').fill('work');
@@ -915,7 +938,7 @@ test.describe('Tasks UI', () => {
     await datePopover.getByLabel('Pick a date').fill('2027-06-15');
     await page.keyboard.press('Escape');
     await expect(datePopover).toBeHidden();
-    await expect(dueInput).toContainText('Jun 15, 2027');
+    await expect(dueInput).toContainText(formatDateRangeLabel('2027-06-15', null, formatLocalDate(new Date())));
     await expect(clearDue).toBeVisible();
     await expect(dialog.getByRole('link', { name: /calendar/i })).toHaveCount(0);
 
@@ -925,7 +948,7 @@ test.describe('Tasks UI', () => {
     await expect(row).toBeVisible();
     await expect(row).toContainText('#errands');
     await expect(row).toContainText('#home');
-    await expect(row).toContainText('Jun 15, 2027');
+    await expect(row).toContainText(formatDateRangeLabel('2027-06-15', null, formatLocalDate(new Date())));
   });
 
   test('task details due date uses the quick select calendar popover', async ({ page }) => {
@@ -1024,6 +1047,7 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');
     await page.getByTestId('nav-all').click();
+    await expandNoDate(page);
     await expect(page.getByTestId('task-row')).toHaveCount(3);
 
     const workNav = page.getByTestId('nav-tag-work');
@@ -1080,6 +1104,7 @@ test.describe('Tasks UI', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');
     await page.getByTestId('nav-all').click();
+    await expandNoDate(page);
 
     const pill = page
       .getByTestId('task-tags')
@@ -1108,6 +1133,7 @@ test.describe('Tasks UI', () => {
 
     // The override survives a reload for both surfaces.
     await page.reload();
+    await expandNoDate(page);
     const reloadedPill = page
       .getByTestId('task-tags')
       .locator('button')
@@ -1333,7 +1359,7 @@ test.describe('Tasks UI', () => {
       buffer: Buffer.from('{not valid'),
     });
     await expect(page.getByRole('status').filter({ hasText: 'That file is not valid JSON.' })).toBeVisible();
-    await expect(page.getByTestId('task-row')).toHaveCount(9);
+    await expect(page.getByTestId('task-row')).toHaveCount(7);
 
     // Valid import: edit the exported backup and confirm replacement.
     backup.data.tasks = backup.data.tasks.map(
@@ -1371,15 +1397,20 @@ test.describe('Tasks UI', () => {
     await expect(confirm).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 1, name: 'All tasks' })).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Fresh from backup', exact: true }),
-    ).toBeVisible();
-    await expect(
       page.getByRole('button', { name: 'Imported review brief', exact: true }),
+    ).toBeVisible();
+    await expandNoDate(page);
+    await expect(
+      page.getByRole('button', { name: 'Fresh from backup', exact: true }),
     ).toBeVisible();
     await expect(page.getByTestId('nav-tag-imported')).toBeVisible();
 
     // The imported data survives a reload (written to IndexedDB).
     await page.reload();
+    await expect(
+      page.getByRole('button', { name: 'Imported review brief', exact: true }),
+    ).toBeVisible();
+    await expandNoDate(page);
     await expect(
       page.getByRole('button', { name: 'Fresh from backup', exact: true }),
     ).toBeVisible();
@@ -1540,7 +1571,9 @@ test.describe('Tasks UI', () => {
     const renamedLeaf = () =>
       reviewRow.getByTestId('subtask-row').filter({ hasText: 'Leave comments on the plan' });
     await expect(renamedLeaf()).toBeVisible();
-    await expect(renamedLeaf().getByTestId('subtask-due-date')).toContainText('Jun 15, 2027');
+    await expect(renamedLeaf().getByTestId('subtask-due-date')).toContainText(
+      formatDateRangeLabel('2027-06-15', null, formatLocalDate(new Date())),
+    );
     await expect(page.getByTestId('nested-subtask-progress')).toHaveCount(0);
     await expect(
       renamedLeaf().getByTestId('subtask-row').filter({ hasText: 'Verify milestone dates' }),
@@ -1559,7 +1592,7 @@ test.describe('Tasks UI', () => {
       'data-status',
       'doing',
     );
-    await expect(reloadedLeaf.getByTestId('subtask-due-date')).toContainText('Jun 15, 2027');
+    await expect(reloadedLeaf.getByTestId('subtask-due-date')).toContainText(formatDateRangeLabel('2027-06-15', null, formatLocalDate(new Date())));
     await expect(
       reloadedLeaf.getByTestId('subtask-row').filter({ hasText: 'Verify milestone dates' }),
     ).toBeVisible();
@@ -1697,6 +1730,7 @@ test.describe('Tasks UI', () => {
     await page.getByTestId('quick-add-subtask-mode').getByRole('button', { name: 'Done' }).click();
     await page.keyboard.press('Escape');
     await page.getByTestId('nav-all').click();
+    await expandNoDate(page);
 
     const moveRow = () => page.getByTestId('task-row').filter({ hasText: 'Move me' });
     const targetRow = () => page.getByTestId('task-row').filter({ hasText: 'Drop target' });
@@ -1779,6 +1813,7 @@ test.describe('Tasks UI', () => {
 
     // The nested hierarchy persists after reload.
     await page.reload();
+    await expandNoDate(page);
     const reloadedTarget = page.getByTestId('task-row').filter({ hasText: 'Drop target' });
     await expect(page.getByTestId('task-row')).toHaveCount(1);
     await expect(reloadedTarget.getByTestId('subtask-title')).toHaveText([
@@ -1875,6 +1910,8 @@ test.describe('Tasks UI', () => {
     await replace.getByRole('button', { name: 'Replace data' }).click();
 
     // v1 embedded subtasks became their own open task elements (todo) and lists are discarded.
+    await expect(page.getByTestId('task-row')).toHaveCount(7);
+    await expandNoDate(page);
     await expect(page.getByTestId('task-row')).toHaveCount(9);
     await expect(page.getByTestId('sidebar')).not.toContainText('Lists');
     const migratedRow = page.getByTestId('task-row').filter({ hasText: 'Review project brief' });

@@ -219,22 +219,60 @@ interface SectionHeaderProps {
   label: string;
   count: number;
   tone?: 'default' | 'danger';
+  collapsible?: boolean;
+  expanded?: boolean;
+  onToggle?: () => void;
+  controlsId?: string;
 }
 
-function SectionHeader({ label, count, tone = 'default' }: SectionHeaderProps) {
+function SectionHeader({
+  label,
+  count,
+  tone = 'default',
+  collapsible = false,
+  expanded = false,
+  onToggle,
+  controlsId,
+}: SectionHeaderProps) {
+  const labelClass = cn(
+    'text-xs font-semibold tracking-[0.02em]',
+    tone === 'danger' ? 'text-danger' : 'text-muted',
+  );
+  const countClass = cn(
+    'text-[11px] font-medium tabular-nums',
+    tone === 'danger' ? 'text-danger' : 'text-faint',
+  );
+
+  if (collapsible) {
+    return (
+      <h2 className="px-2 pt-4 pb-1.5 first:pt-1">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-controls={controlsId}
+          data-testid="no-date-toggle"
+          className="group -mx-1.5 flex w-[calc(100%+12px)] items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-hover/70"
+        >
+          <ChevronRight
+            size={13}
+            aria-hidden="true"
+            className={cn(
+              'shrink-0 text-faint transition-transform duration-150',
+              expanded && 'rotate-90',
+            )}
+          />
+          <span className={labelClass}>{label}</span>
+          <span className={countClass}>{count}</span>
+        </button>
+      </h2>
+    );
+  }
+
   return (
     <div className="flex items-baseline gap-2 px-2 pt-4 pb-1.5 first:pt-1">
-      <h2
-        className={cn(
-          'text-xs font-semibold tracking-[0.02em]',
-          tone === 'danger' ? 'text-danger' : 'text-muted',
-        )}
-      >
-        {label}
-      </h2>
-      <span className={cn('text-[11px] font-medium tabular-nums', tone === 'danger' ? 'text-danger' : 'text-faint')}>
-        {count}
-      </span>
+      <h2 className={labelClass}>{label}</h2>
+      <span className={countClass}>{count}</span>
     </div>
   );
 }
@@ -347,6 +385,7 @@ export function TaskViewContent({
   const tasks = getTasksForView(data, view, today);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<TaskDropTarget | null>(null);
+  const [undatedExpanded, setUndatedExpanded] = useState(false);
 
   const handleDragStartTask = useCallback((taskId: string) => {
     setDraggedTaskId(taskId);
@@ -507,8 +546,19 @@ export function TaskViewContent({
           ))}
           {undated.length > 0 && (
             <section aria-label="Tasks with no date">
-              <SectionHeader label="No date" count={undated.length} />
-              <TaskRows {...rowProps} tasks={undated} />
+              <SectionHeader
+                label="No date"
+                count={undated.length}
+                collapsible
+                expanded={undatedExpanded}
+                onToggle={() => setUndatedExpanded((current) => !current)}
+                controlsId="undated-tasks"
+              />
+              {undatedExpanded && (
+                <div id="undated-tasks" data-testid="no-date-tasks">
+                  <TaskRows {...rowProps} tasks={undated} />
+                </div>
+              )}
             </section>
           )}
         </div>
