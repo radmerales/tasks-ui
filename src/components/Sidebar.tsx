@@ -8,6 +8,7 @@ import {
   CircleCheck,
   Command as CommandIcon,
   Download,
+  Flame,
   Inbox,
   Keyboard,
   ListChecks,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
+import { getHabitTasks } from '../lib/habits';
 import {
   getAllTasksCount,
   getCompletedCount,
@@ -161,6 +163,7 @@ export function SidebarContent({
   const inboxCount = getInboxOpenCount(data);
   const allTasksCount = getAllTasksCount(data);
   const todayCount = getTodayCount(data.tasks, today);
+  const habitsCount = getHabitTasks(data.tasks).length;
   const completedCount = getCompletedCount(data.tasks);
 
   const go = (target: View) => onNavigate(target);
@@ -364,6 +367,16 @@ export function SidebarContent({
               count={todayCount}
               onClick={() => go({ kind: 'today' })}
               testId="nav-today"
+            />
+          </li>
+          <li>
+            <NavRow
+              active={isViewActive(view, { kind: 'habits' })}
+              icon={<Flame size={17} />}
+              label="Habits"
+              count={habitsCount}
+              onClick={() => go({ kind: 'habits' })}
+              testId="nav-habits"
             />
           </li>
           <li>

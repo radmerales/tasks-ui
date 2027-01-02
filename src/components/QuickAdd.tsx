@@ -1,12 +1,9 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
 import {
   CalendarDays,
-  Check,
   CornerDownLeft,
   ListTree,
   Plus,
-  Repeat,
   X,
 } from 'lucide-react';
 import {
@@ -38,11 +35,11 @@ import {
   type DateSuggestion,
   type QuickAddSegment,
 } from '../lib/quick-add';
-import { RECURRENCE_SHORT_LABELS, normalizeRecurrence } from '../lib/recurrence';
 import { useTasks } from '../lib/store';
-import { RECURRENCE_OPTIONS, type Recurrence, type Task, type View } from '../types';
+import type { Recurrence, Task, View } from '../types';
 import { DatePickerContent } from './DatePickerContent';
 import { Kbd } from './Kbd';
+import { RepeatPicker } from './RepeatPicker';
 import { TagPill } from './TagPill';
 
 interface QuickAddProps {
@@ -60,6 +57,11 @@ function initialContext(view: View, today: string) {
       return {
         dueDate: today as string | null,
         tag: null as string | null,
+      };
+    case 'habits':
+      return {
+        dueDate: today as string | null,
+        tag: 'habits' as string | null,
       };
     case 'tag':
       return {
@@ -92,6 +94,7 @@ export function QuickAdd({
   onCreated,
 }: QuickAddProps) {
   const { data, addTask, addSubtask } = useTasks();
+  const isHabitView = view.kind === 'habits';
   const initial = useMemo(() => initialContext(view, today), [today, view]);
 
   const [segments, setSegments] = useState<QuickAddSegment[]>(() =>
@@ -449,7 +452,9 @@ export function QuickAdd({
       <form
         onSubmit={handleFormSubmit}
         onKeyDown={handleFormKeyDown}
-        aria-label={subtaskParent ? 'Quick add subtask' : 'Quick add task'}
+        aria-label={
+          subtaskParent ? 'Quick add subtask' : isHabitView ? 'Quick add habit' : 'Quick add task'
+        }
         className="rounded-xl border border-line-strong bg-canvas shadow-card transition-[border-color,box-shadow] focus-within:border-accent/50 focus-within:shadow-[0_3px_16px_rgb(0_0_0/0.08),0_0_0_3px_rgb(220_76_62/0.08)]"
         data-testid="quick-add"
       >
@@ -525,8 +530,12 @@ export function QuickAdd({
                 subtaskParent
                   ? 'Add a subtask, e.g. "Book flights"'
                   : segments.length === 0
-                    ? 'Add a task, e.g. "Email Sam #work @tomorrow"'
-                    : ''
+                    ? isHabitView
+                      ? 'Add a habit, e.g. "Meditate for 10 minutes"'
+                      : 'Add a task, e.g. "Email Sam #work @tomorrow"'
+                    : isHabitView
+                      ? 'Name your habit, e.g. "Drink water"'
+                      : ''
               }
               className="min-w-[72px] flex-1 bg-transparent text-[14px] leading-6 text-ink outline-none placeholder:text-faint"
               autoComplete="off"
@@ -606,71 +615,18 @@ export function QuickAdd({
             />
           </Popover.Root>
 
-          <DropdownMenu.Root modal={false}>
-            <DropdownMenu.Trigger asChild>
-              <button
-                type="button"
-                data-testid="quick-add-repeat-trigger"
-                aria-label={
-                  recurrence
-                    ? `Repeats ${RECURRENCE_SHORT_LABELS[recurrence].toLowerCase()}. Change repeat`
-                    : 'Set repeat'
-                }
-                className={cn(
-                  'inline-flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-colors hover:bg-hover data-[state=open]:bg-hover',
-                  recurrence ? 'text-today' : 'text-muted hover:text-ink',
-                )}
-              >
-                <Repeat size={14} className="shrink-0" aria-hidden="true" />
-                <span>{recurrence ? RECURRENCE_SHORT_LABELS[recurrence] : 'Repeat'}</span>
-              </button>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                className="menu-content"
-                data-quick-add-popover="true"
-                align="start"
-                sideOffset={4}
-                collisionPadding={12}
-              >
-                <DropdownMenu.RadioGroup
-                  value={recurrence ?? 'none'}
-                  onValueChange={(value) => {
-                    const next = value === 'none' ? null : normalizeRecurrence(value);
-                    setRecurrence(next);
-                    if (next !== null && !dueDate) setDueDate(today);
-                  }}
-                >
-                  <DropdownMenu.RadioItem
-                    value="none"
-                    className="menu-item"
-                    data-testid="quick-add-repeat-none"
-                  >
-                    <X size={15} className="text-muted" aria-hidden="true" />
-                    <span className="flex-1">Does not repeat</span>
-                    <DropdownMenu.ItemIndicator>
-                      <Check size={14} className="text-accent" aria-hidden="true" />
-                    </DropdownMenu.ItemIndicator>
-                  </DropdownMenu.RadioItem>
-                  <DropdownMenu.Separator className="menu-separator" />
-                  {RECURRENCE_OPTIONS.map((option) => (
-                    <DropdownMenu.RadioItem
-                      key={option}
-                      value={option}
-                      className="menu-item"
-                      data-testid={`quick-add-repeat-${option}`}
-                    >
-                      <Repeat size={15} className="text-muted" aria-hidden="true" />
-                      <span className="flex-1">{RECURRENCE_SHORT_LABELS[option]}</span>
-                      <DropdownMenu.ItemIndicator>
-                        <Check size={14} className="text-accent" aria-hidden="true" />
-                      </DropdownMenu.ItemIndicator>
-                    </DropdownMenu.RadioItem>
-                  ))}
-                </DropdownMenu.RadioGroup>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
+          <RepeatPicker
+            value={recurrence}
+            variant="compact"
+            quickAdd
+            testIdBase="quick-add-repeat"
+            optionPrefix="quick-add-repeat"
+            triggerTestId="quick-add-repeat-trigger"
+            onChange={(next) => {
+              setRecurrence(next);
+              if (next !== null && !dueDate) setDueDate(today);
+            }}
+          />
 
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden items-center gap-1 sm:inline-flex" aria-hidden="true">
@@ -681,10 +637,14 @@ export function QuickAdd({
             <button
               type="submit"
               className="btn btn-primary h-8 rounded-lg px-3 py-1 text-[13px]"
-              title="Add task (Ctrl+Enter adds it and starts adding subtasks)"
+              title={
+                isHabitView
+                  ? 'Add habit (Ctrl+Enter adds it and starts adding subtasks)'
+                  : 'Add task (Ctrl+Enter adds it and starts adding subtasks)'
+              }
             >
               <Plus size={15} strokeWidth={2.5} aria-hidden="true" />
-              Add task
+              {isHabitView ? 'Add habit' : 'Add task'}
             </button>
           </div>
         </div>

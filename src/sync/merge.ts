@@ -2,7 +2,7 @@ import { LIMITS, MAX_SUBTASK_DEPTH } from '../lib/constants';
 import { isValidDateString } from '../lib/dates';
 import { normalizeRecurrence } from '../lib/recurrence';
 import { normalizeTagName, TAG_COLOR_COUNT } from '../lib/tags';
-import { RECURRENCE_OPTIONS, type AppData, type Recurrence, type Task, type TaskStatus } from '../types';
+import type { AppData, Recurrence, Task, TaskStatus } from '../types';
 
 export interface Clock {
   wallMs: number;
@@ -58,7 +58,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const BANNED_IDS = new Set(['__proto__', 'prototype', 'constructor']);
 const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const STATUSES = new Set<TaskStatus>(['todo', 'doing', 'done']);
-const RECURRENCES = new Set<Recurrence>(RECURRENCE_OPTIONS);
 const MAX_RECORDS = LIMITS.tasks * 2;
 
 export function stableStringify(value: unknown): string {
@@ -198,7 +197,7 @@ function validateRecord(raw: unknown): asserts raw is TaskRecord {
   }
   if (hasRecurrence) {
     assertField(raw.recurrence);
-    if (raw.recurrence.value !== null && (typeof raw.recurrence.value !== 'string' || !RECURRENCES.has(raw.recurrence.value as Recurrence))) {
+    if (raw.recurrence.value !== null && normalizeRecurrence(raw.recurrence.value) === null) {
       throw new Error('Invalid task recurrence');
     }
   } else {

@@ -6,8 +6,20 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
   done: 'Done',
 };
 
+const HABIT_STATUS_LABELS: Record<TaskStatus, string> = {
+  todo: 'To do',
+  doing: 'Partial',
+  done: 'Done',
+};
+
 const STATUS_ACTION_LABELS: Record<TaskStatus, string> = {
   todo: 'doing',
+  doing: 'done',
+  done: 'to do',
+};
+
+const HABIT_STATUS_ACTION_LABELS: Record<TaskStatus, string> = {
+  todo: 'partial',
   doing: 'done',
   done: 'to do',
 };
@@ -15,6 +27,12 @@ const STATUS_ACTION_LABELS: Record<TaskStatus, string> = {
 const STATUS_MENU_LABELS: Record<TaskStatus, string> = {
   todo: 'Start task',
   doing: 'Complete task',
+  done: 'Mark as to do',
+};
+
+const HABIT_STATUS_MENU_LABELS: Record<TaskStatus, string> = {
+  todo: 'Mark as partial',
+  doing: 'Complete habit',
   done: 'Mark as to do',
 };
 
@@ -42,22 +60,22 @@ export function previousTaskStatus(status: TaskStatus): TaskStatus {
   }
 }
 
-export function statusLabel(status: TaskStatus): string {
-  return STATUS_LABELS[status];
+export function statusLabel(status: TaskStatus, isHabit = false): string {
+  return (isHabit ? HABIT_STATUS_LABELS : STATUS_LABELS)[status];
 }
 
 /** Action phrase used in accessible labels: Mark "X" as {this}. */
-export function statusActionLabel(status: TaskStatus): string {
-  return STATUS_ACTION_LABELS[status];
+export function statusActionLabel(status: TaskStatus, isHabit = false): string {
+  return (isHabit ? HABIT_STATUS_ACTION_LABELS : STATUS_ACTION_LABELS)[status];
 }
 
 /** Reverse action phrase shown in the status circle tooltip. */
-export function statusPreviousActionLabel(status: TaskStatus): string {
-  return statusLabel(previousTaskStatus(status)).toLowerCase();
+export function statusPreviousActionLabel(status: TaskStatus, isHabit = false): string {
+  return statusLabel(previousTaskStatus(status), isHabit).toLowerCase();
 }
 
-export function statusMenuLabel(status: TaskStatus): string {
-  return STATUS_MENU_LABELS[status];
+export function statusMenuLabel(status: TaskStatus, isHabit = false): string {
+  return (isHabit ? HABIT_STATUS_MENU_LABELS : STATUS_MENU_LABELS)[status];
 }
 
 /** Any task that is not done still belongs in Inbox, Today, All tasks, and tag views. */

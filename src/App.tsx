@@ -5,6 +5,7 @@ import {
   CalendarDays,
   CircleCheck,
   Download,
+  Flame,
   Inbox,
   Keyboard,
   ListChecks,
@@ -36,11 +37,13 @@ import { SidebarContent } from './components/Sidebar';
 import { TaskDetail } from './components/TaskDetail';
 import { AddTaskTrigger, TaskViewContent, ViewHeader } from './components/TaskViews';
 import { backupFilename, createBackup, parseBackupFile } from './lib/backup';
+import { celebrateHabit } from './lib/celebrate';
 import { LIMITS } from './lib/constants';
 import { formatDueLabel, formatWeekdayDate, startOfMonth } from './lib/dates';
 import { downloadFile } from './lib/download';
 import { parseHash, viewToHash } from './lib/router';
 import { cyclePrimaryView, useSwipeActions } from './lib/swipe';
+import { getHabitCompletionDates, isHabitTask } from './lib/habits';
 import { getSubtreeTasks } from './lib/hierarchy';
 import { taskMatchesView } from './lib/selectors';
 import { useTasks } from './lib/store';
@@ -78,6 +81,8 @@ export default function App() {
     dismissStorageWarning,
     setTaskStatus,
     restoreTaskStatuses,
+    toggleHabitCompletion,
+    restoreHabitCompletions,
     deleteTask,
     restoreTasks,
     moveTask,
@@ -248,10 +253,27 @@ export default function App() {
     (task: Task, reverse = false) => {
       // Snapshot the whole affected subtree so Undo restores exact statuses at every level.
       const snapshot = getSubtreeTasks(data.tasks, task.id);
+      const isHabit = task.parentId === null && isHabitTask(task);
+      const habitDatesBefore = isHabit ? getHabitCompletionDates(data, task.id) : null;
       const nextStatus = reverse ? previousTaskStatus(task.status) : nextTaskStatus(task.status);
       const updated = setTaskStatus(task.id, nextStatus);
 
+      const undo = () => {
+        restoreTaskStatuses(snapshot);
+        if (habitDatesBefore !== null) {
+          restoreHabitCompletions(task.id, habitDatesBefore);
+        }
+      };
+
       if (nextStatus === 'done' && updated) {
+        if (isHabit) {
+          celebrateHabit({ big: false });
+          toast({
+            message: `Habit "${task.title}" checked in`,
+            action: { label: 'Undo', onClick: undo },
+          });
+          return;
+        }
         if (updated.recurrence && updated.status !== 'done') {
           const nextLabel = updated.dueDate
             ? formatDueLabel(updated.dueDate, today)
@@ -284,9 +306,72 @@ export default function App() {
             },
           },
         });
+      } else if (
+        isHabit &&
+        habitDatesBefore !== null &&
+        habitDatesBefore.includes(today) &&
+        nextStatus !== 'done'
+      ) {
+        toast({
+          message: `Habit "${task.title}" check-in removed`,
+          action: { label: 'Undo', onClick: undo },
+        });
       }
     },
-    [data.tasks, restoreTaskStatuses, setTaskStatus, toast, today],
+    [
+      data,
+      restoreHabitCompletions,
+      restoreTaskStatuses,
+      setTaskStatus,
+      toast,
+      today,
+    ],
+  );
+
+  const handleToggleHabitDay = useCallback(
+    (task: Task, date: string, origin?: { x: number; y: number }) => {
+      if (date > today) return;
+      const snapshot = getSubtreeTasks(data.tasks, task.id);
+      const habitDatesBefore = getHabitCompletionDates(data, task.id);
+      const result = toggleHabitCompletion(task.id, date);
+      if (!result) return;
+
+      const undo = () => {
+        restoreTaskStatuses(snapshot);
+        restoreHabitCompletions(task.id, habitDatesBefore);
+      };
+
+      if (result.completed) {
+        const isBig = result.allDoneToday || result.streak === 7;
+        celebrateHabit({
+          x: origin?.x,
+          y: origin?.y,
+          big: isBig,
+        });
+        const message = result.allDoneToday
+          ? 'All habits complete today — beautiful consistency!'
+          : result.streak > 1
+            ? `Habit checked in · ${result.streak}-day streak`
+            : `Habit "${task.title}" checked in`;
+        toast({
+          message,
+          action: { label: 'Undo', onClick: undo },
+        });
+      } else {
+        toast({
+          message: `Check-in removed for "${task.title}"`,
+          action: { label: 'Undo', onClick: undo },
+        });
+      }
+    },
+    [
+      data,
+      restoreHabitCompletions,
+      restoreTaskStatuses,
+      toast,
+      today,
+      toggleHabitCompletion,
+    ],
   );
 
   const deleteTaskWithUndo = useCallback(
@@ -492,6 +577,15 @@ export default function App() {
         onSelect: () => navigate({ kind: 'today' }),
       },
       {
+        id: 'go-habits',
+        group: 'Go to',
+        label: 'Habits',
+        description: 'Daily routines tagged #habits',
+        keywords: 'open navigate streak routine check-in recurring',
+        icon: <Flame size={17} />,
+        onSelect: () => navigate({ kind: 'habits' }),
+      },
+      {
         id: 'go-calendar',
         group: 'Go to',
         label: 'Calendar',
@@ -604,7 +698,9 @@ export default function App() {
       className={
         panelView.kind === 'calendar'
           ? 'mx-auto w-full max-w-[1440px] px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pt-10'
-          : 'mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10'
+          : panelView.kind === 'habits'
+            ? 'mx-auto w-full max-w-[1180px] px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pt-10'
+            : 'mx-auto w-full max-w-[840px] px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10'
       }
     >
       {panelView.kind === 'insights' ? (
@@ -628,7 +724,10 @@ export default function App() {
           onCreated={handleQuickAddCreated}
         />
       ) : panelView.kind !== 'completed' && panelView.kind !== 'calendar' ? (
-        <AddTaskTrigger onClick={openQuickAdd} />
+        <AddTaskTrigger
+          onClick={openQuickAdd}
+          label={panelView.kind === 'habits' ? 'Add habit' : undefined}
+        />
       ) : null}
 
       <TaskViewContent
@@ -640,6 +739,7 @@ export default function App() {
         onOpenTask={handleOpenTask}
         onAddSubtask={handleAddSubtask}
         onToggleTask={handleToggleTask}
+        onToggleHabitDay={handleToggleHabitDay}
         onRequestDeleteTask={handleRequestDeleteTask}
         onQuickDeleteTask={handleQuickDeleteTask}
         onTagClick={handleTagClick}

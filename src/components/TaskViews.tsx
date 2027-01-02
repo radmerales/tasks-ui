@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleCheck,
+  Flame,
   Inbox,
   ListChecks,
   Plus,
@@ -20,6 +21,7 @@ import {
   formatWeekdayDate,
   startOfMonth,
 } from '../lib/dates';
+import { getHabitCompletionDates } from '../lib/habits';
 import {
   getTasksForView,
   groupTasksByDate,
@@ -29,6 +31,7 @@ import type { AppData, Task, TaskDropPosition, View } from '../types';
 import { EmptyState } from './EmptyState';
 import { Kbd } from './Kbd';
 import { CalendarView } from './CalendarView';
+import { HabitsView } from './HabitsView';
 import { TaskRow, type TaskDropTarget } from './TaskRow';
 
 interface ViewHeaderProps {
@@ -82,6 +85,19 @@ export function describeView(data: AppData, view: View, today: string): ViewInfo
               ? `${countLabel} · ${overdue} overdue`
               : countLabel,
         icon: <CalendarDays size={17} aria-hidden="true" />,
+      };
+    }
+    case 'habits': {
+      const doneToday = tasks.filter((task) =>
+        getHabitCompletionDates(data, task.id).includes(today),
+      ).length;
+      return {
+        title: 'Habits',
+        subtitle:
+          tasks.length === 0
+            ? 'Build routines that stick'
+            : `${pluralize(tasks.length, 'habit')} · ${doneToday} done today`,
+        icon: <Flame size={17} aria-hidden="true" />,
       };
     }
     case 'calendar':
@@ -193,9 +209,10 @@ export function ViewHeader({
 
 interface AddTaskTriggerProps {
   onClick: () => void;
+  label?: string;
 }
 
-export function AddTaskTrigger({ onClick }: AddTaskTriggerProps) {
+export function AddTaskTrigger({ onClick, label = 'Add task' }: AddTaskTriggerProps) {
   return (
     <button
       type="button"
@@ -209,7 +226,7 @@ export function AddTaskTrigger({ onClick }: AddTaskTriggerProps) {
       >
         <Plus size={18} strokeWidth={2.2} />
       </span>
-      <span>Add task</span>
+      <span>{label}</span>
       <Kbd className="ml-auto">T</Kbd>
     </button>
   );
@@ -352,6 +369,11 @@ interface TaskViewContentProps {
   onOpenTask: (task: Task) => void;
   onAddSubtask: (task: Task) => void;
   onToggleTask: (task: Task, reverse?: boolean) => void;
+  onToggleHabitDay: (
+    task: Task,
+    date: string,
+    origin?: { x: number; y: number },
+  ) => void;
   onRequestDeleteTask: (task: Task) => void;
   onQuickDeleteTask: (task: Task) => void;
   onTagClick: (tag: string) => void;
@@ -374,6 +396,7 @@ export function TaskViewContent({
   onOpenTask,
   onAddSubtask,
   onToggleTask,
+  onToggleHabitDay,
   onRequestDeleteTask,
   onQuickDeleteTask,
   onTagClick,
@@ -420,6 +443,19 @@ export function TaskViewContent({
     },
     [onMoveTask],
   );
+
+  if (view.kind === 'habits') {
+    return (
+      <HabitsView
+        tasks={data.tasks}
+        completions={data.habitCompletions ?? {}}
+        today={today}
+        onOpenTask={onOpenTask}
+        onToggleHabitDay={onToggleHabitDay}
+        onOpenQuickAdd={onOpenQuickAdd}
+      />
+    );
+  }
 
   if (view.kind === 'calendar') {
     return (

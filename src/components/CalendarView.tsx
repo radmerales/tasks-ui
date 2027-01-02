@@ -21,6 +21,7 @@ import {
   getMonthGridDates,
   startOfMonth,
 } from '../lib/dates';
+import { isHabitTask } from '../lib/habits';
 import { useTasks } from '../lib/store';
 import {
   collectTagSuggestions,
@@ -197,8 +198,9 @@ function CalendarTaskBar({
     colorIndex === null
       ? 'tag-tone-none cal-tone-none'
       : `tag-tone-${colorIndex} cal-tone-${colorIndex}`;
-  const nextLabel = statusActionLabel(task.status);
-  const previousLabel = statusPreviousActionLabel(task.status);
+  const habit = isHabitTask(task, allTasks);
+  const nextLabel = statusActionLabel(task.status, habit);
+  const previousLabel = statusPreviousActionLabel(task.status, habit);
 
   function dropPosition(event: DragEvent<HTMLElement>): 'before' | 'after' {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -305,7 +307,7 @@ function CalendarTaskBar({
       <button
         type="button"
         aria-label={`Mark "${task.title}" as ${nextLabel}`}
-        title={`${statusLabel(task.status)} — click to mark as ${nextLabel}; Ctrl-click to mark as ${previousLabel}`}
+        title={`${statusLabel(task.status, habit)} — click to mark as ${nextLabel}; Ctrl-click to mark as ${previousLabel}`}
         data-testid="calendar-task-status"
         data-status={task.status}
         onClick={(event) => {

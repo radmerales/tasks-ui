@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { DATA_VERSION, RECURRENCE_OPTIONS, TASK_STATUSES, type AppData, type Task } from '../types';
+import {
+  DATA_VERSION,
+  MAX_RECURRENCE_INTERVAL,
+  RECURRENCE_OPTIONS,
+  RECURRENCE_UNITS,
+  TASK_STATUSES,
+  type AppData,
+  type Task,
+} from '../types';
 import { LIMITS } from './constants';
 import { isValidDateString } from './dates';
 import { normalizeRecurrence } from './recurrence';
@@ -32,6 +40,14 @@ const tagColorsSchema = z.record(
   z.number().int().min(0).max(TAG_COLOR_COUNT - 1),
 );
 
+/** Optional per-habit check-in history; older backups simply omit it. */
+const habitCompletionsSchema = z
+  .record(
+    idSchema,
+    z.array(z.string().refine((value) => isValidDateString(value), 'Invalid check-in date')).max(3660),
+  )
+  .optional();
+
 /** Subtasks as they were stored inside a parent task in backup version 1. */
 const legacySubtaskSchema = z
   .object({
@@ -42,6 +58,15 @@ const legacySubtaskSchema = z
     createdAt: timestampSchema,
   })
   .strict();
+
+const recurrenceIntervalSchema = z
+  .object({
+    every: z.number().int().min(1).max(MAX_RECURRENCE_INTERVAL),
+    unit: z.enum(RECURRENCE_UNITS),
+  })
+  .strict();
+
+const recurrenceSchema = z.union([z.enum(RECURRENCE_OPTIONS), recurrenceIntervalSchema]);
 
 const taskCoreFields = {
   id: idSchema,
@@ -61,7 +86,7 @@ const taskCoreFields = {
   status: z.enum(TASK_STATUSES).optional(),
   completed: z.boolean().optional(),
   completedAt: timestampSchema.nullable().optional(),
-  recurrence: z.enum(RECURRENCE_OPTIONS).nullable().optional(),
+  recurrence: recurrenceSchema.nullable().optional(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   order: z.number().finite(),
@@ -125,6 +150,7 @@ const rawAppDataV1Schema = z
     tasks: z.array(rawV1TaskSchema).max(LIMITS.tasks),
     lists: z.array(listSchema).min(1).max(200),
     tagColors: tagColorsSchema.optional(),
+    habitCompletions: habitCompletionsSchema,
   })
   .strict()
   .superRefine((raw, ctx) => {
@@ -141,6 +167,7 @@ const rawAppDataV2Schema = z
     tasks: z.array(rawV2TaskSchema).max(LIMITS.tasks),
     lists: z.array(listSchema).min(1).max(200),
     tagColors: tagColorsSchema.optional(),
+    habitCompletions: habitCompletionsSchema,
   })
   .strict();
 
@@ -149,6 +176,7 @@ const rawAppDataV3Schema = z
     version: z.literal(3),
     tasks: z.array(rawV3TaskSchema).max(LIMITS.tasks),
     tagColors: tagColorsSchema.optional(),
+    habitCompletions: habitCompletionsSchema,
   })
   .strict();
 
@@ -217,6 +245,7 @@ function migrateAppData(raw: RawAppData): AppData {
       version: DATA_VERSION,
       tasks: raw.tasks.map((task) => upgradeTask(task, task.parentId)),
       tagColors: raw.tagColors ?? {},
+      habitCompletions: raw.habitCompletions ?? {},
     };
   }
 
@@ -225,6 +254,7 @@ function migrateAppData(raw: RawAppData): AppData {
       version: DATA_VERSION,
       tasks: raw.tasks.map((task) => upgradeTask(task, task.parentId)),
       tagColors: raw.tagColors ?? {},
+      habitCompletions: raw.habitCompletions ?? {},
     };
   }
 
@@ -247,7 +277,12 @@ function migrateAppData(raw: RawAppData): AppData {
     }
   }
 
-  return { version: DATA_VERSION, tasks, tagColors: raw.tagColors ?? {} };
+  return {
+    version: DATA_VERSION,
+    tasks,
+    tagColors: raw.tagColors ?? {},
+    habitCompletions: raw.habitCompletions ?? {},
+  };
 }
 
 export const appDataSchema = rawAppDataSchema.transform(migrateAppData);
@@ -275,6 +310,8 @@ export function backupFilename(today: string): string {
 }
 
 export function createBackup(data: AppData, now: Date = new Date()): BackupFile {
+  const habitCompletions = data.habitCompletions ?? {};
+  const hasHabitHistory = Object.keys(habitCompletions).length > 0;
   return {
     app: 'tasks-ui',
     version: DATA_VERSION,
@@ -286,6 +323,13 @@ export function createBackup(data: AppData, now: Date = new Date()): BackupFile 
         ...task,
         tags: [...task.tags],
       })),
+      ...(hasHabitHistory
+        ? {
+            habitCompletions: Object.fromEntries(
+              Object.entries(habitCompletions).map(([taskId, dates]) => [taskId, [...dates]]),
+            ),
+          }
+        : {}),
     },
   };
 }

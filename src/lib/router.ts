@@ -8,6 +8,8 @@ export function viewToHash(view: View): string {
       return '#/all';
     case 'today':
       return '#/today';
+    case 'habits':
+      return '#/habits';
     case 'calendar':
       return '#/calendar';
     case 'completed':
@@ -29,6 +31,8 @@ export function parseHash(hash: string): View {
       return value ? { kind: 'inbox' } : { kind: 'all' };
     case 'today':
       return value ? { kind: 'inbox' } : { kind: 'today' };
+    case 'habits':
+      return value ? { kind: 'inbox' } : { kind: 'habits' };
     case 'upcoming':
       return value ? { kind: 'inbox' } : { kind: 'all' };
     case 'calendar':

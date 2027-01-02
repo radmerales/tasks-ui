@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from 'react';
 import { addDays } from '../lib/dates';
+import { isHabitTask } from '../lib/habits';
 import { canAddSubtask } from '../lib/hierarchy';
 import { useTasks } from '../lib/store';
 import { statusMenuLabel } from '../lib/task-status';
@@ -82,7 +83,7 @@ export function useTaskContextMenu({
     if (canChangeStatus) {
       entries.push({
         id: 'status',
-        label: statusMenuLabel(task.status),
+        label: statusMenuLabel(task.status, isHabitTask(task, allTasks)),
         icon: statusActionIcon(task.status),
         onSelect: () => onToggle(task),
       });

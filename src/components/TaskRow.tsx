@@ -16,6 +16,7 @@ import {
 import { useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { cn } from '../lib/cn';
 import { formatDateRangeLabel } from '../lib/dates';
+import { isHabitTask } from '../lib/habits';
 import { canMoveTask, getOpenSubtasks } from '../lib/hierarchy';
 import { recurrenceDescription } from '../lib/recurrence';
 import { useTasks } from '../lib/store';
@@ -280,6 +281,7 @@ function SubtaskItem({
           small
           status={task.status}
           taskTitle={task.title}
+          isHabit={isHabitTask(task, allTasks)}
           onToggle={(reverse) => onToggle(task, reverse)}
           testId="subtask-status"
         />
@@ -593,6 +595,7 @@ export function TaskRow({
         <TaskStatusButton
           status={task.status}
           taskTitle={task.title}
+          isHabit={isHabitTask(task, allTasks)}
           onToggle={(reverse) => onToggle(task, reverse)}
           testId="task-status"
           className={overflowLayout ? 'mt-[1.5px] self-start' : undefined}
@@ -810,7 +813,7 @@ export function TaskRow({
                 ) : (
                   <Play size={15} className="text-muted" aria-hidden="true" />
                 )}
-                {statusMenuLabel(task.status)}
+                {statusMenuLabel(task.status, isHabitTask(task, allTasks))}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className="menu-separator" />
               <DropdownMenu.Item

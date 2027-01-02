@@ -8,7 +8,23 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 /** Recurring repeat presets. */
 export const RECURRENCE_OPTIONS = ['daily', 'weekdays', 'weekly', 'monthly'] as const;
 
-export type Recurrence = (typeof RECURRENCE_OPTIONS)[number];
+export type RecurrencePreset = (typeof RECURRENCE_OPTIONS)[number];
+
+/** Units available for custom "every N days/weeks/months" schedules. */
+export const RECURRENCE_UNITS = ['day', 'week', 'month'] as const;
+
+export type RecurrenceUnit = (typeof RECURRENCE_UNITS)[number];
+
+/** Largest custom interval allowed, to keep schedules practical and input safe. */
+export const MAX_RECURRENCE_INTERVAL = 99;
+
+/** Custom interval such as every 3 days, every 2 weeks, or every 6 months. */
+export interface IntervalRecurrence {
+  every: number;
+  unit: RecurrenceUnit;
+}
+
+export type Recurrence = RecurrencePreset | IntervalRecurrence;
 
 export interface Task {
   id: string;
@@ -38,12 +54,15 @@ export interface AppData {
   tasks: Task[];
   /** Optional per-tag palette overrides; tags without an entry use a deterministic hash. */
   tagColors: Record<string, number>;
+  /** Completed check-in dates (YYYY-MM-DD) keyed by root task id for #habits tasks. */
+  habitCompletions?: Record<string, string[]>;
 }
 
 export type View =
   | { kind: 'inbox' }
   | { kind: 'all' }
   | { kind: 'today' }
+  | { kind: 'habits' }
   | { kind: 'calendar' }
   | { kind: 'completed' }
   | { kind: 'insights' }

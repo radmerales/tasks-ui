@@ -787,9 +787,13 @@
     box-shadow: 0 1px 0 #e6e3e0;
   }
 
-  /* Doing state: left half of the inner circle is filled. */
+  /* Partial / doing state: the bottom half of the circle is filled. */
   .status-doing-fill {
-    background: linear-gradient(90deg, var(--color-accent) 0 50%, transparent 50% 100%);
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 50%;
+    border-radius: 0 0 9999px 9999px;
+    background: var(--color-accent);
   }
 
   .tag-tone-0 {
@@ -938,7 +942,7 @@
   }
 
   .calendar-task[data-status='doing'] .calendar-task-circle {
-    background: linear-gradient(90deg, var(--cal-color) 0 50%, #fff 50% 100%);
+    background: linear-gradient(to top, var(--cal-color) 0 50%, #fff 50% 100%);
   }
 
   .calendar-task[data-status='done'] .calendar-task-circle {

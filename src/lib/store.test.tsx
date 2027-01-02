@@ -745,6 +745,37 @@ describe('task store', () => {
     expect(result.current.data.tasks.find((entry) => entry.id === task.id)?.recurrence).toBeNull();
   });
 
+  it('stores custom intervals and advances them when completed', async () => {
+    const { result } = await setup();
+    const today = todayString();
+    let task!: Task;
+    act(() => {
+      task = result.current.addTask({
+        title: 'Water the plants',
+        dueDate: today,
+        recurrence: { every: 3, unit: 'day' },
+      })!;
+    });
+    expect(task.recurrence).toEqual({ every: 3, unit: 'day' });
+
+    act(() => {
+      result.current.updateTask(task.id, { recurrence: { every: 2, unit: 'week' } });
+    });
+    expect(result.current.data.tasks.find((entry) => entry.id === task.id)?.recurrence).toEqual({
+      every: 2,
+      unit: 'week',
+    });
+
+    act(() => {
+      result.current.setTaskStatus(task.id, 'done');
+    });
+    expect(result.current.data.tasks.find((entry) => entry.id === task.id)).toMatchObject({
+      status: 'todo',
+      dueDate: addDays(today, 14),
+      recurrence: { every: 2, unit: 'week' },
+    });
+  });
+
   it('restores the previous occurrence date when undoing a recurring completion', async () => {
     const { result } = await setup();
     const today = todayString();

@@ -11,6 +11,13 @@ import {
 import { appDataSchema } from './backup';
 import { BROADCAST_CHANNEL, LIMITS, MAX_SUBTASK_DEPTH } from './constants';
 import { addDays, daysBetween, isValidDateString, todayString } from './dates';
+import {
+  getHabitCompletionDates,
+  getHabitStreak,
+  getHabitTasks,
+  isHabitTask,
+  sanitizeHabitCompletions,
+} from './habits';
 import { canMoveTask, getSubtreeIds, getSubtreeTasks, getTaskDepth } from './hierarchy';
 import { createId } from './ids';
 import { nextRecurrenceDate, normalizeRecurrence } from './recurrence';
@@ -35,6 +42,7 @@ export function createEmptyData(): AppData {
     version: DATA_VERSION,
     tasks: [],
     tagColors: {},
+    habitCompletions: {},
   };
 }
 
@@ -184,6 +192,16 @@ export interface TaskContextValue {
   setTaskStatus(id: string, status: TaskStatus): Task | null;
   /** Restores status + completedAt for a snackbar Undo; snapshot contains the whole affected subtree. */
   restoreTaskStatuses(snapshot: Task[]): boolean;
+  /**
+   * Toggles a habit check-in for one date (today or earlier). Today's check-in also drives
+   * the root task's status: done when today is checked, partial when history exists, else todo.
+   */
+  toggleHabitCompletion(
+    id: string,
+    date: string,
+  ): { completed: boolean; dates: string[]; streak: number; allDoneToday: boolean } | null;
+  /** Restores one habit's check-in history, e.g. for an Undo action. */
+  restoreHabitCompletions(id: string, dates: string[]): boolean;
   deleteTask(id: string): Task[] | null;
   restoreTasks(tasks: Task[]): boolean;
   /** Moves a task (with its subtree) before/after a sibling or inside a new parent. Returns the changed original tasks for Undo, or null when the move is invalid/no-op. */
@@ -461,12 +479,14 @@ export function TaskProvider({
 
       const now = new Date().toISOString();
       const wasDone = existing.status === 'done';
+      const habit = isHabitTask(existing);
+      const today = todayString();
       let updatedTask: Task | null = null;
 
       // Completing a recurring task rolls it forward to its next occurrence instead of
       // finishing it permanently. Its subtasks reset so the next cycle starts clean.
-      if (status === 'done' && existing.recurrence !== null && !wasDone) {
-        const today = todayString();
+      // Habits are tracked per date, so they stay completed for today instead.
+      if (status === 'done' && existing.recurrence !== null && !wasDone && !habit) {
         const nextDueDate = nextRecurrenceDate(existing.recurrence, existing.dueDate, today);
         const nextEndDate =
           existing.endDate !== null && existing.dueDate !== null
@@ -523,10 +543,120 @@ export function TaskProvider({
           }
           return task;
         });
-        return { ...prev, tasks };
+
+        if (!habit) return { ...prev, tasks };
+
+        // A habit marked done logs today's check-in; reopening removes today's check-in
+        // while keeping earlier history intact.
+        const current = getHabitCompletionDates(prev, id);
+        const nextDates =
+          status === 'done'
+            ? [...new Set([...current, today])].sort()
+            : current.filter((date) => date !== today);
+        const habitCompletions = { ...(prev.habitCompletions ?? {}) };
+        if (nextDates.length > 0) habitCompletions[id] = nextDates;
+        else delete habitCompletions[id];
+        return { ...prev, tasks, habitCompletions };
       });
 
       return updatedTask;
+    },
+    [mutate],
+  );
+
+  const toggleHabitCompletion = useCallback(
+    (
+      id: string,
+      date: string,
+    ): { completed: boolean; dates: string[]; streak: number; allDoneToday: boolean } | null => {
+      if (!isValidDateString(date)) return null;
+      const previous = dataRef.current;
+      const existing = previous.tasks.find((task) => task.id === id);
+      if (!existing || !isHabitTask(existing)) return null;
+
+      const today = todayString();
+      if (date > today) return null;
+
+      const now = new Date().toISOString();
+      const current = getHabitCompletionDates(previous, id);
+      const completed = !current.includes(date);
+      const nextDates = (
+        completed ? [...current, date] : current.filter((entry) => entry !== date)
+      ).sort();
+      const todayDone = nextDates.includes(today);
+      const nextStatus: TaskStatus = todayDone
+        ? 'done'
+        : nextDates.length > 0
+          ? 'doing'
+          : 'todo';
+      const wasDone = existing.status === 'done';
+      let updatedTask: Task | null = null;
+
+      mutate((prev) => {
+        const subtreeIds = getSubtreeIds(prev.tasks, id);
+        const tasks = prev.tasks.map((task) => {
+          if (task.id === id) {
+            updatedTask = {
+              ...task,
+              status: nextStatus,
+              completedAt: nextStatus === 'done' ? (task.completedAt ?? now) : null,
+              updatedAt: now,
+            };
+            return updatedTask;
+          }
+          if (!subtreeIds.has(task.id)) return task;
+          if (nextStatus === 'done') {
+            return task.status === 'done'
+              ? task
+              : { ...task, status: 'done' as const, completedAt: now, updatedAt: now };
+          }
+          if (wasDone) {
+            return { ...task, status: 'todo' as const, completedAt: null, updatedAt: now };
+          }
+          return task;
+        });
+
+        const habitCompletions = { ...(prev.habitCompletions ?? {}) };
+        if (nextDates.length > 0) habitCompletions[id] = nextDates;
+        else delete habitCompletions[id];
+        return { ...prev, tasks, habitCompletions };
+      });
+
+      const otherHabitsDoneToday = getHabitTasks(previous.tasks)
+        .filter((task) => task.id !== id)
+        .every((task) => getHabitCompletionDates(previous, task.id).includes(today));
+      const allDoneToday = completed && todayDone && otherHabitsDoneToday;
+
+      return {
+        completed,
+        dates: nextDates,
+        streak: getHabitStreak(nextDates, today),
+        allDoneToday,
+      };
+    },
+    [mutate],
+  );
+
+  const restoreHabitCompletions = useCallback(
+    (id: string, dates: string[]): boolean => {
+      const previous = dataRef.current;
+      if (!previous.tasks.some((task) => task.id === id)) return false;
+      const nextDates = sanitizeHabitCompletions({ [id]: dates })[id] ?? [];
+      const currentDates = getHabitCompletionDates(previous, id);
+      if (
+        currentDates.length === nextDates.length &&
+        currentDates.every((date, index) => date === nextDates[index])
+      ) {
+        return false;
+      }
+
+      mutate((prev) => {
+        const habitCompletions = { ...(prev.habitCompletions ?? {}) };
+        if (nextDates.length > 0) habitCompletions[id] = nextDates;
+        else delete habitCompletions[id];
+        return { ...prev, habitCompletions };
+      });
+      return true;
     },
     [mutate],
   );
@@ -784,6 +914,8 @@ export function TaskProvider({
       updateTask,
       setTaskStatus,
       restoreTaskStatuses,
+      toggleHabitCompletion,
+      restoreHabitCompletions,
       deleteTask,
       restoreTasks,
       moveTask,
@@ -804,12 +936,14 @@ export function TaskProvider({
       moveTaskToDate,
       ready,
       replaceData,
+      restoreHabitCompletions,
       restoreTaskPlacements,
       restoreTaskStatuses,
       restoreTasks,
       setTagColor,
       setTaskStatus,
       storageWarning,
+      toggleHabitCompletion,
       updateTask,
     ],
   );

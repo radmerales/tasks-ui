@@ -1,5 +1,6 @@
 import { LIMITS, MAX_SUBTASK_DEPTH } from './constants';
 import { isValidDateString } from './dates';
+import { getHabitTasks, sanitizeHabitCompletions } from './habits';
 import { normalizeRecurrence } from './recurrence';
 import { isTaskDone, isTaskOpen } from './task-status';
 import { normalizeTagName, sanitizeTagColors } from './tags';
@@ -76,6 +77,8 @@ export function getTasksForView(data: AppData, view: View, today: string): Task[
           (task) => isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today,
         )
         .sort(sortByDueThenOrder);
+    case 'habits':
+      return getHabitTasks(data.tasks);
     case 'calendar':
       return roots
         .filter((task) => task.dueDate !== null)
@@ -127,6 +130,8 @@ export function taskMatchesView(task: Task, view: View, today: string): boolean 
       return true;
     case 'today':
       return isTaskOpen(task) && task.dueDate !== null && task.dueDate <= today;
+    case 'habits':
+      return getHabitTasks([task]).length > 0;
     case 'calendar':
       return task.dueDate !== null;
     case 'completed':
@@ -331,9 +336,14 @@ export function sanitizeData(data: AppData): AppData {
     }
   }
 
+  const finalTasks = baseTasks.map((task) => normalized.get(task.id) as Task);
   return {
     version: data.version,
-    tasks: baseTasks.map((task) => normalized.get(task.id) as Task),
+    tasks: finalTasks,
     tagColors: sanitizeTagColors(data.tagColors),
+    habitCompletions: sanitizeHabitCompletions(
+      data.habitCompletions,
+      new Set(finalTasks.map((task) => task.id)),
+    ),
   };
 }
